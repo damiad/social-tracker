@@ -1,0 +1,73 @@
+import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { useEffect, useState } from "react";
+import { AuthScreen } from "./components/AuthScreen";
+import { SocialApp } from "./components/SocialApp";
+import { auth } from "./firebase";
+import { syncLocalIntoCloud } from "./lib/contactsStore";
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (next) => {
+      setUser(next);
+      setReady(true);
+      if (next) setLocalOnly(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void (async () => {
+      try {
+        await syncLocalIntoCloud(user.uid);
+        setSyncNote("Synced with your Google account");
+      } catch (err) {
+        console.error(err);
+        setSyncNote("Signed in, but cloud sync failed — check Firestore rules");
+      }
+    })();
+  }, [user]);
+
+  if (!ready) {
+    return (
+      <div className="app-shell flex min-h-screen items-center justify-center text-[#9bb8b2]">
+        Loading…
+      </div>
+    );
+  }
+
+  if (!user && !localOnly) {
+    return (
+      <AuthScreen
+        error={error}
+        setError={setError}
+        onContinueLocal={() => setLocalOnly(true)}
+      />
+    );
+  }
+
+  return (
+    <SocialApp
+      uid={user?.uid ?? null}
+      me={{
+        name: user?.displayName || "This device",
+        email: user?.email || "Local only — sign in to sync",
+        synced: Boolean(user),
+      }}
+      syncNote={syncNote}
+      onSignIn={() => setLocalOnly(false)}
+      onSignOut={
+        user
+          ? () => void signOut(auth)
+          : () => {
+              setLocalOnly(false);
+            }
+      }
+    />
+  );
+}

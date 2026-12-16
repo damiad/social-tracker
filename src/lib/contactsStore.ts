@@ -1,0 +1,283 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  setDoc,
+  writeBatch,
+} from "firebase/firestore";
+import { APP_ID, db } from "../firebase";
+import { SAMPLE_PEOPLE } from "./samplePeople";
+import type { Contact, ContactInput, ContactLink } from "./types";
+
+const LOCAL_KEY = "social-tracker-contacts-v1";
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+function sanitizeLinks(links: ContactLink[] | undefined): ContactLink[] {
+  if (!Array.isArray(links)) return [];
+  const allowed = new Set(["instagram", "whatsapp", "telegram", "other"]);
+  return links
+    .filter(
+      (l) =>
+        l &&
+        typeof l.value === "string" &&
+        l.value.trim() &&
+        allowed.has(l.platform),
+    )
+    .map((l) => ({
+      platform: l.platform,
+      value: l.value.trim().slice(0, 200),
+    }))
+    .slice(0, 8);
+}
+
+function normalizeInput(
+  input: ContactInput,
+  isSample = false,
+  id?: string,
+): Contact {
+  const now = new Date().toISOString();
+  const rating =
+    input.rating == null || Number.isNaN(Number(input.rating))
+      ? null
+      : Math.min(5, Math.max(1, Math.round(Number(input.rating))));
+  return {
+    id: id || newId(),
+    name: input.name.trim().slice(0, 120),
+    city: input.city.trim().slice(0, 120),
+    countryCode: input.countryCode.trim().toUpperCase().slice(0, 2),
+    countryName: input.countryName.trim().slice(0, 120),
+    lat: Number(input.lat),
+    lon: Number(input.lon),
+    rating,
+    note: input.note?.trim().slice(0, 500) || null,
+    links: sanitizeLinks(input.links),
+    isSample,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function contactsCol(uid: string) {
+  return collection(db, `artifacts/${APP_ID}/users/${uid}/contacts`);
+}
+
+function contactDoc(uid: string, id: string) {
+  return doc(db, `artifacts/${APP_ID}/users/${uid}/contacts/${id}`);
+}
+
+function readLocal(): Contact[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Contact[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal(contacts: Contact[]) {
+  localStorage.setItem(LOCAL_KEY, JSON.stringify(contacts));
+}
+
+function sortContacts(contacts: Contact[]) {
+  return [...contacts].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function listContacts(uid: string | null): Promise<Contact[]> {
+  if (!uid) return sortContacts(readLocal());
+  const snap = await getDocs(contactsCol(uid));
+  const contacts = snap.docs.map((d) => ({ ...(d.data() as Contact), id: d.id }));
+  writeLocal(contacts);
+  return sortContacts(contacts);
+}
+
+export async function createContact(
+  uid: string | null,
+  input: ContactInput,
+  isSample = false,
+): Promise<Contact> {
+  const contact = normalizeInput(input, isSample);
+  if (!uid) {
+    const all = readLocal();
+    all.push(contact);
+    writeLocal(all);
+    return contact;
+  }
+  await setDoc(contactDoc(uid, contact.id), contact);
+  const all = readLocal().filter((c) => c.id !== contact.id);
+  all.push(contact);
+  writeLocal(all);
+  return contact;
+}
+
+export async function updateContact(
+  uid: string | null,
+  id: string,
+  input: ContactInput,
+): Promise<Contact | null> {
+  const existing = (uid ? await listContacts(uid) : readLocal()).find(
+    (c) => c.id === id,
+  );
+  if (!existing) return null;
+  const updated = normalizeInput(input, false, id);
+  updated.createdAt = existing.createdAt;
+  updated.updatedAt = new Date().toISOString();
+
+  if (!uid) {
+    const all = readLocal().map((c) => (c.id === id ? updated : c));
+    writeLocal(all);
+    return updated;
+  }
+  await setDoc(contactDoc(uid, id), updated);
+  writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
+  return updated;
+}
+
+export async function deleteContact(
+  uid: string | null,
+  id: string,
+): Promise<boolean> {
+  if (!uid) {
+    const all = readLocal();
+    const next = all.filter((c) => c.id !== id);
+    if (next.length === all.length) return false;
+    writeLocal(next);
+    return true;
+  }
+  await deleteDoc(contactDoc(uid, id));
+  writeLocal(readLocal().filter((c) => c.id !== id));
+  return true;
+}
+
+export async function clearSampleContacts(
+  uid: string | null,
+): Promise<Contact[]> {
+  if (!uid) {
+    writeLocal(readLocal().filter((c) => !c.isSample));
+    return sortContacts(readLocal());
+  }
+  const all = await listContacts(uid);
+  const samples = all.filter((c) => c.isSample);
+  if (samples.length) {
+    const batch = writeBatch(db);
+    for (const s of samples) batch.delete(contactDoc(uid, s.id));
+    await batch.commit();
+  }
+  const next = all.filter((c) => !c.isSample);
+  writeLocal(next);
+  return sortContacts(next);
+}
+
+export async function loadSampleContacts(
+  uid: string | null,
+): Promise<Contact[]> {
+  await clearSampleContacts(uid);
+  for (const person of SAMPLE_PEOPLE) {
+    await createContact(uid, person, true);
+  }
+  return listContacts(uid);
+}
+
+/** Upload browser-only contacts into the signed-in cloud account (merge by id). */
+export async function syncLocalIntoCloud(uid: string): Promise<Contact[]> {
+  const local = readLocal();
+  const cloud = await listContacts(uid);
+  const byId = new Map(cloud.map((c) => [c.id, c]));
+  for (const c of local) {
+    const existing = byId.get(c.id);
+    if (!existing || (c.updatedAt || "") > (existing.updatedAt || "")) {
+      await setDoc(contactDoc(uid, c.id), { ...c, isSample: c.isSample });
+      byId.set(c.id, c);
+    }
+  }
+  const merged = Array.from(byId.values());
+  writeLocal(merged);
+  return sortContacts(merged);
+}
+
+export function exportContactsJson(contacts: Contact[]): string {
+  return JSON.stringify(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      contacts,
+    },
+    null,
+    2,
+  );
+}
+
+export async function importContactsJson(
+  uid: string | null,
+  raw: string,
+  mode: "replace" | "merge",
+): Promise<Contact[]> {
+  const data = JSON.parse(raw) as { contacts?: Contact[] } | Contact[];
+  const incoming = Array.isArray(data)
+    ? data
+    : Array.isArray(data.contacts)
+      ? data.contacts
+      : null;
+  if (!incoming) throw new Error("invalid_backup");
+
+  const cleaned = incoming
+    .filter((c) => c && typeof c.name === "string" && c.city && c.countryCode)
+    .map((c) =>
+      normalizeInput(
+        {
+          name: String(c.name),
+          city: String(c.city),
+          countryCode: String(c.countryCode),
+          countryName: String(c.countryName || c.countryCode),
+          lat: Number(c.lat),
+          lon: Number(c.lon),
+          rating: c.rating,
+          note: c.note,
+          links: c.links,
+        },
+        Boolean(c.isSample),
+        typeof c.id === "string" && c.id ? c.id : undefined,
+      ),
+    )
+    .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
+
+  if (!uid) {
+    if (mode === "replace") writeLocal(cleaned);
+    else {
+      const byId = new Map(readLocal().map((c) => [c.id, c]));
+      for (const c of cleaned) byId.set(c.id, c);
+      writeLocal(Array.from(byId.values()));
+    }
+    return sortContacts(readLocal());
+  }
+
+  if (mode === "replace") {
+    const existing = await listContacts(uid);
+    if (existing.length) {
+      const batch = writeBatch(db);
+      for (const c of existing) batch.delete(contactDoc(uid, c.id));
+      await batch.commit();
+    }
+  }
+  for (const c of cleaned) {
+    await setDoc(contactDoc(uid, c.id), c);
+  }
+  return listContacts(uid);
+}
+
+export function downloadBackup(contacts: Contact[]) {
+  const blob = new Blob([exportContactsJson(contacts)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `social-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

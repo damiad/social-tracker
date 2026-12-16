@@ -1,0 +1,61 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap");
+@import "tailwindcss";
+
+:root {
+  --ink: #06131a;
+  --sea: #0d2c34;
+  --teal: #5ec8c0;
+  --sand: #e8f2ef;
+  --amber: #f2c14e;
+  --background: #06131a;
+  --foreground: #e8f2ef;
+  --font-display: "Syne", sans-serif;
+  --font-body: "Manrope", sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--foreground);
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(94, 200, 192, 0.18), transparent 55%),
+    radial-gradient(900px 600px at 90% 10%, rgba(242, 193, 78, 0.12), transparent 50%),
+    radial-gradient(800px 500px at 50% 110%, rgba(28, 92, 104, 0.35), transparent 55%),
+    linear-gradient(165deg, #071821 0%, #0a1c24 45%, #06131a 100%);
+  font-family: var(--font-body);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.app-shell {
+  position: relative;
+}
+
+.app-shell::before {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 20%, transparent 75%);
+  z-index: 0;
+}
+
+.globe-stage canvas {
+  outline: none;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 200, 192, 0.35) transparent;
+}
