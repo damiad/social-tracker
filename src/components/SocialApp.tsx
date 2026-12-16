@@ -643,7 +643,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <GlobeView
               contacts={globeContacts}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={(id) =>
+                setSelectedId((prev) => (prev === id ? null : id))
+              }
               origin={origin}
             />
           </div>
@@ -920,7 +922,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                     )}
                     <button
                       type="button"
-                      onClick={() => setSelectedId(c.id)}
+                      onClick={() =>
+                        setSelectedId((prev) => (prev === c.id ? null : c.id))
+                      }
                       className={`min-w-0 flex-1 rounded-2xl border px-4 py-3 text-left transition ${
                         selectedId === c.id
                           ? "border-[#f2c14e]/50 bg-[#f2c14e]/10"
