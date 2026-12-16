@@ -3,11 +3,38 @@ import type { Contact } from "@/lib/types";
 
 const Globe = lazy(() => import("react-globe.gl"));
 
+/** three-globe radius is 100; camera distance ≈ 100 * (1 + altitude). */
+const GLOBE_RADIUS = 100;
+const MIN_ALTITUDE = 0.12; // close city-level zoom
+const MAX_ALTITUDE = 6; // wide overview
+const MIN_DISTANCE = GLOBE_RADIUS * (1 + MIN_ALTITUDE);
+const MAX_DISTANCE = GLOBE_RADIUS * (1 + MAX_ALTITUDE);
+
 interface GlobeViewProps {
   contacts: Contact[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   origin?: { lat: number; lon: number } | null;
+}
+
+function configureControls(globe: {
+  controls: () => {
+    minDistance: number;
+    maxDistance: number;
+    enableDamping: boolean;
+    dampingFactor: number;
+    zoomSpeed: number;
+    enableZoom: boolean;
+  };
+} | null) {
+  const controls = globe?.controls?.();
+  if (!controls) return;
+  controls.enableZoom = true;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = MIN_DISTANCE;
+  controls.maxDistance = MAX_DISTANCE;
+  controls.zoomSpeed = 1.4;
 }
 
 export function GlobeView({
@@ -72,7 +99,7 @@ export function GlobeView({
       ? contacts.find((c) => c.id === selectedId)
       : null;
     if (target) {
-      g.pointOfView({ lat: target.lat, lng: target.lon, altitude: 1.6 }, 900);
+      g.pointOfView({ lat: target.lat, lng: target.lon, altitude: 0.85 }, 900);
     }
   }, [selectedId, contacts]);
 
@@ -107,6 +134,21 @@ export function GlobeView({
             pointColor="color"
             pointsMerge={false}
             pointsTransitionDuration={0}
+            onGlobeReady={() => configureControls(globeRef.current)}
+            onZoom={() => {
+              const g = globeRef.current;
+              if (!g) return;
+              const controls = g.controls();
+              if (!controls) return;
+              // Library slows zoom as you get closer — keep pinch/wheel usable.
+              const alt = g.pointOfView()?.altitude ?? 2;
+              controls.minDistance = MIN_DISTANCE;
+              controls.maxDistance = MAX_DISTANCE;
+              controls.zoomSpeed = Math.max(
+                0.75,
+                Math.min(2.8, (alt + 0.35) * 1.1),
+              );
+            }}
             onPointClick={(p) => {
               const hit = p as Contact;
               if (hit?.id) onSelect(hit.id);
