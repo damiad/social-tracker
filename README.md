@@ -4,31 +4,45 @@ Personal globe of people you meet while traveling. Synced across devices via Fir
 
 Live (after Pages is enabled): `https://damiad.github.io/social-tracker/`
 
-## Setup checklist (Firebase project `social-worldwide`)
+Firebase web config is **never committed**. Local uses `.env.local`; Pages builds inject secrets from GitHub Actions.
 
-Do these once in [Firebase Console → social-worldwide](https://console.firebase.google.com/project/social-worldwide/overview):
+## Setup checklist
 
-1. **Authentication** → Get started → enable **Google** sign-in provider.
-2. **Authentication** → Settings → Authorized domains → add:
-   - `localhost`
-   - `damiad.github.io`
-3. **Firestore Database** → Create database (production mode is fine; rules below lock it down).
-4. **Project settings** (gear) → Your apps → **Add app → Web** (if none) → copy the `firebaseConfig` object.
-5. Paste that config into chat (or into `src/firebaseConfig.ts`) so the agent can wire it.
-6. Deploy rules from this repo (after `firebase login`):
+### 1. Firebase (`social-worldwide`)
+
+In [Firebase Console](https://console.firebase.google.com/project/social-worldwide/overview):
+
+1. **Authentication** → enable **Google**
+2. **Authentication → Settings → Authorized domains** → add `localhost` and `damiad.github.io`
+3. **Firestore Database** → Create database if needed
+4. Deploy rules (after `firebase login`):
    ```bash
    npx firebase-tools deploy --only firestore:rules --project social-worldwide
    ```
 
-## GitHub Pages (one-time)
+### 2. GitHub Actions secrets
 
-Repo **Settings → Pages → Source → GitHub Actions**, then re-run the deploy workflow.
+Repo → **Settings → Secrets and variables → Actions** → add:
+
+| Secret | Value |
+| --- | --- |
+| `FIREBASE_API_KEY` | from web config `apiKey` |
+| `FIREBASE_AUTH_DOMAIN` | `social-worldwide.firebaseapp.com` |
+| `FIREBASE_PROJECT_ID` | `social-worldwide` |
+| `FIREBASE_STORAGE_BUCKET` | `social-worldwide.firebasestorage.app` |
+| `FIREBASE_MESSAGING_SENDER_ID` | from web config |
+| `FIREBASE_APP_ID` | from web config |
+| `FIREBASE_MEASUREMENT_ID` | from web config (optional) |
+
+### 3. GitHub Pages
+
+**Settings → Pages → Source → GitHub Actions**, then re-run the deploy workflow.
 
 ## Local
 
 ```bash
+cp .env.example .env.local
+# fill VITE_FIREBASE_* in .env.local (gitignored)
 npm install
 npm run dev
 ```
-
-Without a filled `firebaseConfig.ts`, the app runs in device-only mode (localStorage).
