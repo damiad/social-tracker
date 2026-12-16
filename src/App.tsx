@@ -2,17 +2,21 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./components/AuthScreen";
 import { SocialApp } from "./components/SocialApp";
-import { auth } from "./firebase";
+import { auth, firebaseConfigured } from "./firebase";
 import { syncLocalIntoCloud } from "./lib/contactsStore";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [ready, setReady] = useState(false);
-  const [localOnly, setLocalOnly] = useState(false);
+  const [ready, setReady] = useState(!firebaseConfigured);
+  const [localOnly, setLocalOnly] = useState(!firebaseConfigured);
   const [error, setError] = useState<string | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!firebaseConfigured || !auth) {
+      setReady(true);
+      return;
+    }
     return onAuthStateChanged(auth, (next) => {
       setUser(next);
       setReady(true);
@@ -62,8 +66,11 @@ export default function App() {
       syncNote={syncNote}
       onSignIn={() => setLocalOnly(false)}
       onSignOut={
-        user
-          ? () => void signOut(auth)
+        user && auth
+          ? () => {
+              const current = auth;
+              if (current) void signOut(current);
+            }
           : () => {
               setLocalOnly(false);
             }

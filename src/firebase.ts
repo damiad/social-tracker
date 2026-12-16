@@ -1,20 +1,19 @@
-import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeApp, type FirebaseApp } from "firebase/app";
+import { getAuth, type Auth } from "firebase/auth";
+import { getFirestore, type Firestore } from "firebase/firestore";
+import { firebaseConfig, firebaseConfigured } from "./firebaseConfig";
 
-// Same Firebase project as net-worth-tracker (public web client config).
-// Security is enforced by Firestore rules + Auth, not by hiding these values.
-const firebaseConfig = {
-  apiKey: "AIzaSyBoIh4NrcG2dTmgyIO4zXOopMoTYuYwuMw",
-  authDomain: "net-worth-tracker-1716b.firebaseapp.com",
-  projectId: "net-worth-tracker-1716b",
-  storageBucket: "net-worth-tracker-1716b.firebasestorage.app",
-  messagingSenderId: "356747781950",
-  appId: "1:356747781950:web:a0633ddad7c256d449ee6f",
-  measurementId: "G-X3VHBNM233",
-};
-
-export const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
+export { firebaseConfigured };
 export const APP_ID = "social-tracker";
+
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+let db: Firestore | null = null;
+
+if (firebaseConfigured) {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getFirestore(app);
+}
+
+export { app, auth, db };

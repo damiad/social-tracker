@@ -10,7 +10,7 @@ A personal travel social notebook. The owner saves people they meet (name, city,
 - **Frontend:** React 19 + TypeScript + Vite
 - **Styling:** Tailwind CSS v4 (via `@tailwindcss/vite`)
 - **Globe:** `react-globe.gl`
-- **Auth + sync:** Firebase Auth (Google) + Firestore, reusing the existing **net-worth-tracker** Firebase project
+- **Auth + sync:** Firebase Auth (Google) + Firestore on the **social-worldwide** Firebase project
 - **Hosting:** GitHub Pages (`.github/workflows/pages.yml` on every push to `main`)
 - **Offline / backup:** `localStorage` cache + JSON export/import
 
@@ -21,7 +21,8 @@ src/
   main.tsx                 # React entry
   App.tsx                  # Auth gate + sync-on-sign-in
   index.css                # Tailwind + theme
-  firebase.ts              # Shared Firebase web config (same project as net-worth)
+  firebase.ts              # Firebase init (project social-worldwide)
+  firebaseConfig.ts        # Public web client config for social-worldwide
   components/
     AuthScreen.tsx         # Google sign-in / device-only
     SocialApp.tsx          # Globe, filters, people list, add/edit form
@@ -46,8 +47,9 @@ npm run build        # tsc --noEmit && vite build — must pass before every com
 
 ## Domain conventions
 
-- **Reuse net-worth Firebase.** Do not create a new Google Cloud / Firebase project unless the owner asks. Data path: `artifacts/social-tracker/users/{uid}/contacts/{id}`.
+- **Use Firebase project `social-worldwide`** (not net-worth). Data path: `artifacts/social-tracker/users/{uid}/contacts/{id}`.
 - **Authorized domain:** for Pages, `damiad.github.io` must be listed under Firebase Authentication → Authorized domains (one-time).
+- Web config lives in `src/firebaseConfig.ts` (public client keys). Fill from Project settings → Your apps.
 - **Privacy:** each signed-in user only reads/writes their own contacts. Never weaken Firestore access in client code.
 - **Device-only mode** is allowed; on Google sign-in, merge local contacts into the cloud account.
 - **Sample people** must stay labelled `sample` and be clearable.

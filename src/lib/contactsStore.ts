@@ -6,11 +6,15 @@ import {
   setDoc,
   writeBatch,
 } from "firebase/firestore";
-import { APP_ID, db } from "../firebase";
+import { APP_ID, db, firebaseConfigured } from "../firebase";
 import { SAMPLE_PEOPLE } from "./samplePeople";
 import type { Contact, ContactInput, ContactLink } from "./types";
 
 const LOCAL_KEY = "social-tracker-contacts-v1";
+
+function cloudReady(uid: string | null): uid is string {
+  return Boolean(uid && firebaseConfigured && db);
+}
 
 function newId(): string {
   return crypto.randomUUID();
@@ -62,10 +66,12 @@ function normalizeInput(
 }
 
 function contactsCol(uid: string) {
+  if (!db) throw new Error("Firestore is not configured");
   return collection(db, `artifacts/${APP_ID}/users/${uid}/contacts`);
 }
 
 function contactDoc(uid: string, id: string) {
+  if (!db) throw new Error("Firestore is not configured");
   return doc(db, `artifacts/${APP_ID}/users/${uid}/contacts/${id}`);
 }
 
@@ -89,9 +95,12 @@ function sortContacts(contacts: Contact[]) {
 }
 
 export async function listContacts(uid: string | null): Promise<Contact[]> {
-  if (!uid) return sortContacts(readLocal());
+  if (!cloudReady(uid)) return sortContacts(readLocal());
   const snap = await getDocs(contactsCol(uid));
-  const contacts = snap.docs.map((d) => ({ ...(d.data() as Contact), id: d.id }));
+  const contacts = snap.docs.map((d) => ({
+    ...(d.data() as Contact),
+    id: d.id,
+  }));
   writeLocal(contacts);
   return sortContacts(contacts);
 }
@@ -102,7 +111,7 @@ export async function createContact(
   isSample = false,
 ): Promise<Contact> {
   const contact = normalizeInput(input, isSample);
-  if (!uid) {
+  if (!cloudReady(uid)) {
     const all = readLocal();
     all.push(contact);
     writeLocal(all);
@@ -120,15 +129,15 @@ export async function updateContact(
   id: string,
   input: ContactInput,
 ): Promise<Contact | null> {
-  const existing = (uid ? await listContacts(uid) : readLocal()).find(
-    (c) => c.id === id,
-  );
+  const existing = (
+    cloudReady(uid) ? await listContacts(uid) : readLocal()
+  ).find((c) => c.id === id);
   if (!existing) return null;
   const updated = normalizeInput(input, false, id);
   updated.createdAt = existing.createdAt;
   updated.updatedAt = new Date().toISOString();
 
-  if (!uid) {
+  if (!cloudReady(uid)) {
     const all = readLocal().map((c) => (c.id === id ? updated : c));
     writeLocal(all);
     return updated;
@@ -142,7 +151,7 @@ export async function deleteContact(
   uid: string | null,
   id: string,
 ): Promise<boolean> {
-  if (!uid) {
+  if (!cloudReady(uid)) {
     const all = readLocal();
     const next = all.filter((c) => c.id !== id);
     if (next.length === all.length) return false;
@@ -157,14 +166,14 @@ export async function deleteContact(
 export async function clearSampleContacts(
   uid: string | null,
 ): Promise<Contact[]> {
-  if (!uid) {
+  if (!cloudReady(uid)) {
     writeLocal(readLocal().filter((c) => !c.isSample));
     return sortContacts(readLocal());
   }
   const all = await listContacts(uid);
   const samples = all.filter((c) => c.isSample);
   if (samples.length) {
-    const batch = writeBatch(db);
+    const batch = writeBatch(db!);
     for (const s of samples) batch.delete(contactDoc(uid, s.id));
     await batch.commit();
   }
@@ -185,6 +194,7 @@ export async function loadSampleContacts(
 
 /** Upload browser-only contacts into the signed-in cloud account (merge by id). */
 export async function syncLocalIntoCloud(uid: string): Promise<Contact[]> {
+  if (!cloudReady(uid)) return sortContacts(readLocal());
   const local = readLocal();
   const cloud = await listContacts(uid);
   const byId = new Map(cloud.map((c) => [c.id, c]));
@@ -246,7 +256,7 @@ export async function importContactsJson(
     )
     .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
 
-  if (!uid) {
+  if (!cloudReady(uid)) {
     if (mode === "replace") writeLocal(cleaned);
     else {
       const byId = new Map(readLocal().map((c) => [c.id, c]));
@@ -259,7 +269,7 @@ export async function importContactsJson(
   if (mode === "replace") {
     const existing = await listContacts(uid);
     if (existing.length) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(db!);
       for (const c of existing) batch.delete(contactDoc(uid, c.id));
       await batch.commit();
     }
