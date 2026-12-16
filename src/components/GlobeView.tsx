@@ -94,7 +94,7 @@ export function GlobeView({
             ref={globeRef}
             width={size.w}
             height={size.h}
-            backgroundColor="rgba(0,0,0,0)"
+            backgroundColor="#06131a"
             globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
             bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
             atmosphereColor="#7fd4cc"
