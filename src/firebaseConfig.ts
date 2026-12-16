@@ -1,36 +1,30 @@
 /**
  * Firebase web client config for project `social-worldwide`.
  *
- * These values are public (same ones Firebase embeds in any web app).
- * Fill them from:
- *   https://console.firebase.google.com/project/social-worldwide/settings/general
- * → Your apps → Web app → SDK setup → Config
- *
- * Env vars (VITE_FIREBASE_*) override when set (useful for local experiments).
+ * Values come from env only — never commit real keys.
+ * Local: copy `.env.example` → `.env.local`
+ * CI/Pages: GitHub Actions secrets (see README)
  */
+function required(name: string): string {
+  const value = import.meta.env[name] as string | undefined;
+  return (value || "").trim();
+}
+
 export const firebaseConfig = {
-  apiKey:
-    import.meta.env.VITE_FIREBASE_API_KEY ||
-    "REPLACE_ME_SOCIAL_WORLDWIDE_API_KEY",
-  authDomain:
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
-    "social-worldwide.firebaseapp.com",
-  projectId:
-    import.meta.env.VITE_FIREBASE_PROJECT_ID || "social-worldwide",
-  storageBucket:
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
-    "social-worldwide.firebasestorage.app",
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
-    "REPLACE_ME_SENDER_ID",
-  appId:
-    import.meta.env.VITE_FIREBASE_APP_ID || "REPLACE_ME_APP_ID",
-  measurementId:
-    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || undefined,
+  apiKey: required("VITE_FIREBASE_API_KEY"),
+  authDomain: required("VITE_FIREBASE_AUTH_DOMAIN"),
+  projectId: required("VITE_FIREBASE_PROJECT_ID"),
+  storageBucket: required("VITE_FIREBASE_STORAGE_BUCKET"),
+  messagingSenderId: required("VITE_FIREBASE_MESSAGING_SENDER_ID"),
+  appId: required("VITE_FIREBASE_APP_ID"),
+  measurementId: required("VITE_FIREBASE_MEASUREMENT_ID") || undefined,
 };
 
-export const firebaseConfigured =
-  Boolean(firebaseConfig.apiKey) &&
-  !firebaseConfig.apiKey.startsWith("REPLACE_ME") &&
-  Boolean(firebaseConfig.appId) &&
-  !String(firebaseConfig.appId).startsWith("REPLACE_ME");
+export const firebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+    firebaseConfig.authDomain &&
+    firebaseConfig.projectId &&
+    firebaseConfig.storageBucket &&
+    firebaseConfig.messagingSenderId &&
+    firebaseConfig.appId,
+);
