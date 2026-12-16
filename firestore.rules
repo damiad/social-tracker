@@ -1,12 +1,20 @@
 rules_version = '2';
 
+// Social Tracker — project social-worldwide
+// Default deny. Only a signed-in user may read/write their own contact tree.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Social Tracker contacts — owner only
-    match /artifacts/{appId}/users/{userId}/{document=**} {
-      allow read, write: if appId == "social-tracker"
-        && request.auth != null
-        && request.auth.uid == userId;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    // Path used by src/lib/contactsStore.ts
+    match /artifacts/social-tracker/users/{userId}/{document=**} {
+      allow read, write: if isOwner(userId);
     }
   }
 }
