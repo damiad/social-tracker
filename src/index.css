@@ -13,21 +13,37 @@
   --font-body: "Manrope", sans-serif;
 }
 
+html {
+  /* Solid base so iOS rubber-band overscroll never flashes white */
+  background-color: #06131a;
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
   min-height: 100%;
+  min-height: 100dvh;
 }
 
 body {
   margin: 0;
   color: var(--foreground);
-  background:
+  background-color: #06131a;
+  background-image:
     radial-gradient(1200px 700px at 12% -10%, rgba(94, 200, 192, 0.18), transparent 55%),
     radial-gradient(900px 600px at 90% 10%, rgba(242, 193, 78, 0.12), transparent 50%),
     radial-gradient(800px 500px at 50% 110%, rgba(28, 92, 104, 0.35), transparent 55%),
     linear-gradient(165deg, #071821 0%, #0a1c24 45%, #06131a 100%);
+  background-attachment: fixed;
   font-family: var(--font-body);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  background-color: #06131a;
+  overscroll-behavior: none;
 }
 
 .font-display {
@@ -51,8 +67,18 @@ body {
   z-index: 0;
 }
 
+.globe-stage {
+  background-color: #06131a;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
 .globe-stage canvas {
   outline: none;
+  display: block;
+  background-color: #06131a;
+  touch-action: none;
 }
 
 * {
