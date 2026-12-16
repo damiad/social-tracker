@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "deploy:rules": "node scripts/deploy-firestore-rules.mjs"
+    "deploy:rules": "node scripts/deploy-firestore-rules.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "firebase": "^11.10.0",
@@ -23,6 +24,8 @@
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.7"

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Social Tracker">
+  <defs>
+    <radialGradient id="glow" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#1a4a52"/>
+      <stop offset="55%" stop-color="#0a1c24"/>
+      <stop offset="100%" stop-color="#06131a"/>
+    </radialGradient>
+    <linearGradient id="orb" x1="20%" y1="15%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#7fd4cc"/>
+      <stop offset="55%" stop-color="#5ec8c0"/>
+      <stop offset="100%" stop-color="#2a8f88"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <!-- globe -->
+  <circle cx="256" cy="256" r="148" fill="url(#orb)" opacity="0.95"/>
+  <ellipse cx="256" cy="256" rx="62" ry="148" fill="none" stroke="#06131a" stroke-width="10" opacity="0.28"/>
+  <path d="M108 256h296" fill="none" stroke="#06131a" stroke-width="10" opacity="0.28"/>
+  <path d="M128 196c40 18 100 28 128 28s88-10 128-28" fill="none" stroke="#06131a" stroke-width="9" opacity="0.22"/>
+  <path d="M128 316c40-18 100-28 128-28s88 10 128 28" fill="none" stroke="#06131a" stroke-width="9" opacity="0.22"/>
+  <!-- people pins -->
+  <circle cx="188" cy="210" r="18" fill="#f2c14e"/>
+  <circle cx="310" cy="248" r="16" fill="#ffd76a"/>
+  <circle cx="236" cy="318" r="14" fill="#e8f2ef"/>
+</svg>
