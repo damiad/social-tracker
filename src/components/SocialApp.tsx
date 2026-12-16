@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { GlobeView } from "./GlobeView";
 import { getCountryFlag, haversineKm, linkHref } from "@/lib/geo";
 import type {
@@ -65,6 +65,8 @@ export function SocialApp() {
   const [cityQuery, setCityQuery] = useState("");
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
   const [saving, setSaving] = useState(false);
+  const skipCityGeocode = useRef(false);
+  const skipOriginGeocode = useRef(false);
 
   async function loadAll() {
     setLoading(true);
@@ -93,6 +95,11 @@ export function SocialApp() {
   }, []);
 
   useEffect(() => {
+    if (skipCityGeocode.current) {
+      skipCityGeocode.current = false;
+      setCityResults([]);
+      return;
+    }
     if (cityQuery.trim().length < 2) {
       setCityResults([]);
       return;
@@ -109,6 +116,11 @@ export function SocialApp() {
   }, [cityQuery]);
 
   useEffect(() => {
+    if (skipOriginGeocode.current) {
+      skipOriginGeocode.current = false;
+      setOriginResults([]);
+      return;
+    }
     if (originMode !== "city" || originQuery.trim().length < 2) {
       setOriginResults([]);
       return;
@@ -206,6 +218,7 @@ export function SocialApp() {
   }
 
   function pickCity(result: GeoResult) {
+    skipCityGeocode.current = true;
     setForm((prev) => ({
       ...prev,
       city: result.city,
@@ -269,6 +282,12 @@ export function SocialApp() {
           a.name.localeCompare(b.name),
         );
       });
+      // Show the saved person even if prior nearby filters would hide them.
+      setCountry("");
+      setCityFilter("");
+      setDistanceKm(0);
+      setOriginMode("none");
+      setOrigin(null);
       setSelectedId(data.contact.id);
       setFormOpen(false);
     } catch {
@@ -470,6 +489,7 @@ export function SocialApp() {
                           type="button"
                           className="block w-full px-4 py-2 text-left text-sm hover:bg-white/5"
                           onClick={() => {
+                            skipOriginGeocode.current = true;
                             setOrigin({
                               lat: r.lat,
                               lon: r.lon,

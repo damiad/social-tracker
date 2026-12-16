@@ -44,7 +44,7 @@ export function GlobeView({
     () =>
       contacts.map((c) => ({
         ...c,
-        size: c.id === selectedId ? 0.7 : 0.42,
+        size: c.id === selectedId ? 1.05 : 0.72,
         color: c.id === selectedId ? "#f2c14e" : "#5ec8c0",
       })),
     [contacts, selectedId],
@@ -81,10 +81,11 @@ export function GlobeView({
         pointsData={points}
         pointLat="lat"
         pointLng="lon"
-        pointAltitude={0.01}
+        pointAltitude={0.02}
         pointRadius="size"
         pointColor="color"
         pointsMerge={false}
+        pointsTransitionDuration={0}
         onPointClick={(p) => {
           const hit = p as Contact;
           if (hit?.id) onSelect(hit.id);
