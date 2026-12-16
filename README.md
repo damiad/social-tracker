@@ -4,14 +4,14 @@ Personal globe of people you meet while traveling. Synced across devices via the
 
 Live (after merge): `https://damiad.github.io/social-tracker/`
 
-## Setup on your side (one click)
+## Setup on your side (two one-time clicks)
 
 No new Google Cloud project. No Cursor hosting. No GitHub secrets.
 
-1. Open [Firebase Console](https://console.firebase.google.com/) → project **net-worth-tracker-1716b**
-2. **Authentication** → **Settings** → **Authorized domains** → Add `damiad.github.io`
+1. **GitHub Pages:** repo Settings → Pages → Source → **GitHub Actions**
+2. **Firebase auth domain:** [Firebase Console](https://console.firebase.google.com/) → project **net-worth-tracker-1716b** → Authentication → Settings → Authorized domains → Add `damiad.github.io`
 
-That’s it. Google sign-in then works on Pages; Firestore already allows `artifacts/social-tracker/users/{yourUid}/…` under the existing rules.
+Then re-run the failed **Deploy to GitHub Pages** workflow (Actions tab → Run workflow), or push any commit to `main`. Google sign-in works on Pages; Firestore already allows `artifacts/social-tracker/users/{yourUid}/…`.
 
 ## Local
 
