@@ -1,15 +1,17 @@
 # Social Tracker
 
-Personal globe of people you meet while traveling. Save a name, city, optional rating/note, and Instagram / WhatsApp / Telegram links. Filter by country, city, or distance from where you are.
+Personal globe of people you meet while traveling. Synced across devices via the **same Firebase project as net-worth-tracker**. Hosted on GitHub Pages.
 
-**Hosting:** GitHub Pages (auto-deploys from `main`)  
-**Storage:** browser localStorage (same idea as travel-tracker) + JSON export/import so you never lose a backup
+Live (after merge): `https://damiad.github.io/social-tracker/`
 
-Live URL after merge: `https://damiad.github.io/social-tracker/`
+## Setup on your side (one click)
 
-## Zero setup
+No new Google Cloud project. No Cursor hosting. No GitHub secrets.
 
-No Firebase, no Google Cloud, no Cursor hosting agreement, no secrets. Merge to `main` → GitHub Pages serves the site. Your people live in this browser; use **Export backup** / **Import backup** to move them to another device or keep a file copy.
+1. Open [Firebase Console](https://console.firebase.google.com/) → project **net-worth-tracker-1716b**
+2. **Authentication** → **Settings** → **Authorized domains** → Add `damiad.github.io`
+
+That’s it. Google sign-in then works on Pages; Firestore already allows `artifacts/social-tracker/users/{yourUid}/…` under the existing rules.
 
 ## Local
 
@@ -17,3 +19,9 @@ No Firebase, no Google Cloud, no Cursor hosting agreement, no secrets. Merge to 
 npm install
 npm run dev
 ```
+
+Sign in with Google, or continue device-only (localStorage) and sync later.
+
+## Deploy
+
+Push/merge to `main` → GitHub Actions publishes to Pages. No secrets required.

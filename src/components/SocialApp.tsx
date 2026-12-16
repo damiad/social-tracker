@@ -20,6 +20,14 @@ import type {
   LinkPlatform,
 } from "@/lib/types";
 
+interface SocialAppProps {
+  uid: string | null;
+  me: { name: string; email: string; synced: boolean };
+  syncNote: string | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+}
+
 type OriginMode = "none" | "here" | "city";
 
 const DISTANCE_OPTIONS = [
@@ -43,7 +51,7 @@ const EMPTY_FORM: ContactInput = {
   links: [{ platform: "instagram", value: "" }],
 };
 
-export function SocialApp() {
+export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppProps) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,11 +79,11 @@ export function SocialApp() {
   const skipOriginGeocode = useRef(false);
   const importRef = useRef<HTMLInputElement | null>(null);
 
-  function loadAll() {
+  async function loadAll() {
     setLoading(true);
     setError(null);
     try {
-      setContacts(listContacts());
+      setContacts(await listContacts(uid));
     } catch {
       setError("Could not load your people. Refresh and try again.");
     } finally {
@@ -84,8 +92,8 @@ export function SocialApp() {
   }
 
   useEffect(() => {
-    loadAll();
-  }, []);
+    void loadAll();
+  }, [uid]);
 
   useEffect(() => {
     if (skipCityGeocode.current) {
@@ -258,8 +266,8 @@ export function SocialApp() {
         links: (form.links || []).filter((l) => l.value.trim()),
       };
       const contact = editing
-        ? updateContact(editing.id, payload)
-        : createContact(payload, false);
+        ? await updateContact(uid, editing.id, payload)
+        : await createContact(uid, payload, false);
       if (!contact) throw new Error("save_failed");
       setContacts((prev) => {
         const others = prev.filter((c) => c.id !== contact.id);
@@ -284,7 +292,7 @@ export function SocialApp() {
 
   async function onDelete(id: string) {
     if (!confirm("Remove this person?")) return;
-    const ok = deleteContact(id);
+    const ok = await deleteContact(uid, id);
     if (!ok) {
       setError("Could not delete.");
       return;
@@ -294,8 +302,8 @@ export function SocialApp() {
     if (editing?.id === id) setFormOpen(false);
   }
 
-  function clearSamples() {
-    setContacts(clearSampleContacts());
+  async function clearSamples() {
+    setContacts(await clearSampleContacts(uid));
     try {
       localStorage.setItem("social_tracker_samples_dismissed", "1");
     } catch {
@@ -303,9 +311,9 @@ export function SocialApp() {
     }
   }
 
-  function loadSamples() {
+  async function loadSamples() {
     try {
-      setContacts(loadSampleContacts());
+      setContacts(await loadSampleContacts(uid));
       localStorage.removeItem("social_tracker_samples_dismissed");
     } catch {
       setError("Could not load sample people.");
@@ -316,13 +324,19 @@ export function SocialApp() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const next = importContactsJson(String(reader.result || ""), "merge");
-        setContacts(next);
-        setError(null);
-      } catch {
-        setError("Could not import that backup file.");
-      }
+      void (async () => {
+        try {
+          const next = await importContactsJson(
+            uid,
+            String(reader.result || ""),
+            "merge",
+          );
+          setContacts(next);
+          setError(null);
+        } catch {
+          setError("Could not import that backup file.");
+        }
+      })();
     };
     reader.readAsText(file);
   }
@@ -378,13 +392,24 @@ export function SocialApp() {
             </p>
           </div>
           <div className="flex flex-col items-end gap-2 text-right text-sm">
-            <div className="text-xs text-[#8eaaa4]">
-              Saved in this browser · export a backup anytime
-            </div>
+            <div className="text-[#d5e8e3]">{me.name}</div>
+            <div className="text-xs text-[#8eaaa4]">{me.email}</div>
+            {syncNote && (
+              <div className="text-xs text-[#5ec8c0]">{syncNote}</div>
+            )}
+            {!me.synced && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="text-xs text-[#f2c14e] underline-offset-2 hover:underline"
+              >
+                Sign in to sync devices
+              </button>
+            )}
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                onClick={() => downloadBackup()}
+                onClick={() => downloadBackup(contacts)}
                 className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-[#d5e8e3] hover:border-white/30"
               >
                 Export backup
@@ -395,6 +420,13 @@ export function SocialApp() {
                 className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-[#d5e8e3] hover:border-white/30"
               >
                 Import backup
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-[#d5e8e3] hover:border-white/30"
+              >
+                {me.synced ? "Sign out" : "Back"}
               </button>
               <input
                 ref={importRef}
@@ -600,7 +632,7 @@ export function SocialApp() {
               {hasSamples ? (
                 <button
                   type="button"
-                  onClick={() => clearSamples()}
+                  onClick={() => void clearSamples()}
                   className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
                 >
                   Clear sample people
@@ -608,7 +640,7 @@ export function SocialApp() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => loadSamples()}
+                  onClick={() => void loadSamples()}
                   className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
                 >
                   Load sample people
@@ -689,7 +721,7 @@ export function SocialApp() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDelete(selected.id)}
+                      onClick={() => void onDelete(selected.id)}
                       className="rounded-full border border-rose-400/30 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10"
                     >
                       Delete
