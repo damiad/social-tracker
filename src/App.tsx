@@ -1,4 +1,9 @@
-import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signOut,
+  type User,
+} from "firebase/auth";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./components/AuthScreen";
 import { SocialApp } from "./components/SocialApp";
@@ -17,7 +22,22 @@ export default function App() {
       setReady(true);
       return;
     }
-    return onAuthStateChanged(auth, (next) => {
+
+    const current = auth;
+    void getRedirectResult(current).catch((err) => {
+      console.error(err);
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code: unknown }).code)
+          : "unknown";
+      const message =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Redirect sign-in failed";
+      setError(`Google sign-in failed (${code}): ${message}`);
+    });
+
+    return onAuthStateChanged(current, (next) => {
       setUser(next);
       setReady(true);
       if (next) setLocalOnly(false);

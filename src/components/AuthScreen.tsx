@@ -1,10 +1,52 @@
-import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+} from "firebase/auth";
 import { auth, firebaseConfigured } from "../firebase";
 
 interface AuthScreenProps {
   error: string | null;
   setError: (msg: string | null) => void;
   onContinueLocal: () => void;
+}
+
+function formatAuthError(err: unknown): string {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code: unknown }).code)
+      : "";
+  const message =
+    err && typeof err === "object" && "message" in err
+      ? String((err as { message: unknown }).message)
+      : err instanceof Error
+        ? err.message
+        : "Unknown error";
+
+  if (code === "auth/unauthorized-domain") {
+    return "This domain is not authorized. In Firebase → Authentication → Settings → Authorized domains, add damiad.github.io.";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "Google sign-in is not enabled. In Firebase → Authentication → Sign-in method, enable Google.";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Sign-in popup was blocked. Allow popups for this site, or try again (we use a full-page redirect on Pages).";
+  }
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return "Sign-in was cancelled. Try again.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Network error during sign-in. Check your connection and try again.";
+  }
+
+  return code ? `Google sign-in failed (${code}): ${message}` : `Google sign-in failed: ${message}`;
+}
+
+/** Prefer redirect on GitHub Pages — popups often break with third-party cookie / COOP rules. */
+function useRedirectFlow(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host !== "localhost" && host !== "127.0.0.1";
 }
 
 export function AuthScreen({
@@ -16,17 +58,20 @@ export function AuthScreen({
     setError(null);
     if (!auth) {
       setError(
-        "Firebase is not configured yet. Paste the social-worldwide web config into src/firebaseConfig.ts.",
+        "Firebase is not configured yet. Add FIREBASE_* GitHub secrets (or .env.local) and rebuild.",
       );
       return;
     }
+    const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      if (useRedirectFlow()) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
+      await signInWithPopup(auth, provider);
     } catch (err) {
       console.error(err);
-      setError(
-        "Google sign-in failed. In project social-worldwide enable Google sign-in and add damiad.github.io under Authorized domains.",
-      );
+      setError(formatAuthError(err));
     }
   }
 
