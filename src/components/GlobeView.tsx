@@ -1,10 +1,7 @@
-"use client";
-
-import { useEffect, useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { Contact } from "@/lib/types";
 
-const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
+const Globe = lazy(() => import("react-globe.gl"));
 
 interface GlobeViewProps {
   contacts: Contact[];
@@ -23,6 +20,11 @@ export function GlobeView({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const globeRef = useRef<any>(null);
   const [size, setSize] = useState({ w: 640, h: 480 });
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -52,7 +54,15 @@ export function GlobeView({
 
   const rings = useMemo(() => {
     if (!origin) return [];
-    return [{ lat: origin.lat, lng: origin.lon, maxR: 4, propagationSpeed: 2, repeatPeriod: 1200 }];
+    return [
+      {
+        lat: origin.lat,
+        lng: origin.lon,
+        maxR: 4,
+        propagationSpeed: 2,
+        repeatPeriod: 1200,
+      },
+    ];
   }, [origin]);
 
   useEffect(() => {
@@ -67,39 +77,52 @@ export function GlobeView({
   }, [selectedId, contacts]);
 
   return (
-    <div ref={wrapRef} className="globe-stage relative h-full min-h-[420px] w-full overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(6,18,24,0.55)_100%)] z-10" />
-      <Globe
-        ref={globeRef}
-        width={size.w}
-        height={size.h}
-        backgroundColor="rgba(0,0,0,0)"
-        globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
-        bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
-        atmosphereColor="#7fd4cc"
-        atmosphereAltitude={0.18}
-        pointsData={points}
-        pointLat="lat"
-        pointLng="lon"
-        pointAltitude={0.02}
-        pointRadius="size"
-        pointColor="color"
-        pointsMerge={false}
-        pointsTransitionDuration={0}
-        onPointClick={(p) => {
-          const hit = p as Contact;
-          if (hit?.id) onSelect(hit.id);
-        }}
-        pointLabel={(d) => {
-          const c = d as Contact;
-          return `<div style="font-family:Manrope,sans-serif;padding:6px 8px"><strong>${c.name}</strong><br/>${c.city}, ${c.countryName}</div>`;
-        }}
-        ringsData={rings}
-        ringColor={() => "rgba(242,193,78,0.45)"}
-        ringMaxRadius="maxR"
-        ringPropagationSpeed="propagationSpeed"
-        ringRepeatPeriod="repeatPeriod"
-      />
+    <div
+      ref={wrapRef}
+      className="globe-stage relative h-full min-h-[420px] w-full overflow-hidden"
+    >
+      <div className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(6,18,24,0.55)_100%)]" />
+      {mounted && (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center text-sm text-[#8eaaa4]">
+              Loading globe…
+            </div>
+          }
+        >
+          <Globe
+            ref={globeRef}
+            width={size.w}
+            height={size.h}
+            backgroundColor="rgba(0,0,0,0)"
+            globeImageUrl="//unpkg.com/three-globe/example/img/earth-blue-marble.jpg"
+            bumpImageUrl="//unpkg.com/three-globe/example/img/earth-topology.png"
+            atmosphereColor="#7fd4cc"
+            atmosphereAltitude={0.18}
+            pointsData={points}
+            pointLat="lat"
+            pointLng="lon"
+            pointAltitude={0.02}
+            pointRadius="size"
+            pointColor="color"
+            pointsMerge={false}
+            pointsTransitionDuration={0}
+            onPointClick={(p) => {
+              const hit = p as Contact;
+              if (hit?.id) onSelect(hit.id);
+            }}
+            pointLabel={(d) => {
+              const c = d as Contact;
+              return `<div style="font-family:Manrope,sans-serif;padding:6px 8px"><strong>${c.name}</strong><br/>${c.city}, ${c.countryName}</div>`;
+            }}
+            ringsData={rings}
+            ringColor={() => "rgba(242,193,78,0.45)"}
+            ringMaxRadius="maxR"
+            ringPropagationSpeed="propagationSpeed"
+            ringRepeatPeriod="repeatPeriod"
+          />
+        </Suspense>
+      )}
       {contacts.length === 0 && (
         <div className="absolute inset-0 z-20 flex items-center justify-center">
           <p className="rounded-xl border border-white/10 bg-[#0b1f2a]/80 px-4 py-3 text-sm text-[#d9ebe8]">

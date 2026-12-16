@@ -1,7 +1,16 @@
-"use client";
-
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { GlobeView } from "./GlobeView";
+import {
+  clearSampleContacts,
+  createContact,
+  deleteContact,
+  downloadBackup,
+  importContactsJson,
+  listContacts,
+  loadSampleContacts,
+  updateContact,
+} from "@/lib/contactsStore";
+import { searchCities } from "@/lib/geocode";
 import { getCountryFlag, haversineKm, linkHref } from "@/lib/geo";
 import type {
   Contact,
@@ -10,12 +19,6 @@ import type {
   GeoResult,
   LinkPlatform,
 } from "@/lib/types";
-
-interface Me {
-  name: string;
-  email: string;
-  simulated: boolean;
-}
 
 type OriginMode = "none" | "here" | "city";
 
@@ -41,7 +44,6 @@ const EMPTY_FORM: ContactInput = {
 };
 
 export function SocialApp() {
-  const [me, setMe] = useState<Me | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,22 +69,13 @@ export function SocialApp() {
   const [saving, setSaving] = useState(false);
   const skipCityGeocode = useRef(false);
   const skipOriginGeocode = useRef(false);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
-  async function loadAll() {
+  function loadAll() {
     setLoading(true);
     setError(null);
     try {
-      const [meRes, contactsRes] = await Promise.all([
-        fetch("/api/me"),
-        fetch("/api/contacts"),
-      ]);
-      if (!meRes.ok || !contactsRes.ok) {
-        throw new Error("Failed to load");
-      }
-      const meData = (await meRes.json()) as Me;
-      const contactsData = (await contactsRes.json()) as { contacts: Contact[] };
-      setMe(meData);
-      setContacts(contactsData.contacts);
+      setContacts(listContacts());
     } catch {
       setError("Could not load your people. Refresh and try again.");
     } finally {
@@ -91,7 +84,7 @@ export function SocialApp() {
   }
 
   useEffect(() => {
-    void loadAll();
+    loadAll();
   }, []);
 
   useEffect(() => {
@@ -105,12 +98,11 @@ export function SocialApp() {
       return;
     }
     const t = setTimeout(async () => {
-      const res = await fetch(
-        `/api/geocode?q=${encodeURIComponent(cityQuery.trim())}`,
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { results: GeoResult[] };
-      setCityResults(data.results || []);
+      try {
+        setCityResults(await searchCities(cityQuery));
+      } catch {
+        /* ignore */
+      }
     }, 220);
     return () => clearTimeout(t);
   }, [cityQuery]);
@@ -126,12 +118,11 @@ export function SocialApp() {
       return;
     }
     const t = setTimeout(async () => {
-      const res = await fetch(
-        `/api/geocode?q=${encodeURIComponent(originQuery.trim())}`,
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { results: GeoResult[] };
-      setOriginResults(data.results || []);
+      try {
+        setOriginResults(await searchCities(originQuery));
+      } catch {
+        /* ignore */
+      }
     }, 220);
     return () => clearTimeout(t);
   }, [originQuery, originMode]);
@@ -266,19 +257,13 @@ export function SocialApp() {
         ...form,
         links: (form.links || []).filter((l) => l.value.trim()),
       };
-      const res = await fetch(
-        editing ? `/api/contacts/${editing.id}` : "/api/contacts",
-        {
-          method: editing ? "PUT" : "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        },
-      );
-      if (!res.ok) throw new Error("save_failed");
-      const data = (await res.json()) as { contact: Contact };
+      const contact = editing
+        ? updateContact(editing.id, payload)
+        : createContact(payload, false);
+      if (!contact) throw new Error("save_failed");
       setContacts((prev) => {
-        const others = prev.filter((c) => c.id !== data.contact.id);
-        return [...others, data.contact].sort((a, b) =>
+        const others = prev.filter((c) => c.id !== contact.id);
+        return [...others, contact].sort((a, b) =>
           a.name.localeCompare(b.name),
         );
       });
@@ -288,7 +273,7 @@ export function SocialApp() {
       setDistanceKm(0);
       setOriginMode("none");
       setOrigin(null);
-      setSelectedId(data.contact.id);
+      setSelectedId(contact.id);
       setFormOpen(false);
     } catch {
       setError("Could not save that person.");
@@ -299,8 +284,8 @@ export function SocialApp() {
 
   async function onDelete(id: string) {
     if (!confirm("Remove this person?")) return;
-    const res = await fetch(`/api/contacts/${id}`, { method: "DELETE" });
-    if (!res.ok) {
+    const ok = deleteContact(id);
+    if (!ok) {
       setError("Could not delete.");
       return;
     }
@@ -309,11 +294,8 @@ export function SocialApp() {
     if (editing?.id === id) setFormOpen(false);
   }
 
-  async function clearSamples() {
-    const res = await fetch("/api/contacts/samples", { method: "DELETE" });
-    if (!res.ok) return;
-    const data = (await res.json()) as { contacts: Contact[] };
-    setContacts(data.contacts);
+  function clearSamples() {
+    setContacts(clearSampleContacts());
     try {
       localStorage.setItem("social_tracker_samples_dismissed", "1");
     } catch {
@@ -321,19 +303,28 @@ export function SocialApp() {
     }
   }
 
-  async function loadSamples() {
-    const res = await fetch("/api/contacts/samples", { method: "POST" });
-    if (!res.ok) {
-      setError("Could not load sample people.");
-      return;
-    }
-    const data = (await res.json()) as { contacts: Contact[] };
-    setContacts(data.contacts);
+  function loadSamples() {
     try {
+      setContacts(loadSampleContacts());
       localStorage.removeItem("social_tracker_samples_dismissed");
     } catch {
-      /* ignore */
+      setError("Could not load sample people.");
     }
+  }
+
+  function onImportFile(file: File | null) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const next = importContactsJson(String(reader.result || ""), "merge");
+        setContacts(next);
+        setError(null);
+      } catch {
+        setError("Could not import that backup file.");
+      }
+    };
+    reader.readAsText(file);
   }
 
   useEffect(() => {
@@ -345,7 +336,7 @@ export function SocialApp() {
     } catch {
       /* ignore */
     }
-    void loadSamples();
+    loadSamples();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
@@ -386,18 +377,36 @@ export function SocialApp() {
               Your people on a globe — find who is nearby when you land.
             </p>
           </div>
-          <div className="hidden text-right text-sm text-[#8eaaa4] sm:block">
-            {me && (
-              <>
-                <div className="text-[#d5e8e3]">{me.name}</div>
-                <div>{me.email}</div>
-                {me.simulated && (
-                  <div className="mt-1 text-xs text-amber-300/80">
-                    Local preview uses a simulated viewer
-                  </div>
-                )}
-              </>
-            )}
+          <div className="flex flex-col items-end gap-2 text-right text-sm">
+            <div className="text-xs text-[#8eaaa4]">
+              Saved in this browser · export a backup anytime
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => downloadBackup()}
+                className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-[#d5e8e3] hover:border-white/30"
+              >
+                Export backup
+              </button>
+              <button
+                type="button"
+                onClick={() => importRef.current?.click()}
+                className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-[#d5e8e3] hover:border-white/30"
+              >
+                Import backup
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  onImportFile(e.target.files?.[0] || null);
+                  e.target.value = "";
+                }}
+              />
+            </div>
           </div>
         </div>
       </header>
@@ -591,7 +600,7 @@ export function SocialApp() {
               {hasSamples ? (
                 <button
                   type="button"
-                  onClick={() => void clearSamples()}
+                  onClick={() => clearSamples()}
                   className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
                 >
                   Clear sample people
@@ -599,7 +608,7 @@ export function SocialApp() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void loadSamples()}
+                  onClick={() => loadSamples()}
                   className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
                 >
                   Load sample people
@@ -680,7 +689,7 @@ export function SocialApp() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void onDelete(selected.id)}
+                      onClick={() => onDelete(selected.id)}
                       className="rounded-full border border-rose-400/30 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10"
                     >
                       Delete
