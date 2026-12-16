@@ -1,7 +1,12 @@
-export type LinkPlatform = "instagram" | "whatsapp" | "telegram" | "other";
+import type { KnownLinkPlatform } from "./platforms";
+
+/** Known registry ids; unknown strings still allowed when reading older data. */
+export type LinkPlatform = KnownLinkPlatform | (string & {});
 
 export interface ContactLink {
+  /** Registry id: instagram | whatsapp | telegram | wechat | other | future ids */
   platform: LinkPlatform;
+  /** Handle, phone, WeChat ID, or URL — meaning depends on platform */
   value: string;
 }
 
@@ -15,6 +20,7 @@ export interface Contact {
   lon: number;
   rating: number | null;
   note: string | null;
+  /** Ordered social / chat links — extend via LINK_PLATFORMS */
   links: ContactLink[];
   isSample: boolean;
   createdAt: string;

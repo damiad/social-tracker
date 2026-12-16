@@ -40,29 +40,4 @@ export function getCountryFlag(code: string): string {
   );
 }
 
-export function linkHref(
-  platform: string,
-  value: string,
-): string | null {
-  const raw = value.trim();
-  if (!raw) return null;
-  if (/^https?:\/\//i.test(raw)) return raw;
-
-  switch (platform) {
-    case "instagram": {
-      const handle = raw.replace(/^@/, "");
-      return `https://instagram.com/${encodeURIComponent(handle)}`;
-    }
-    case "telegram": {
-      const handle = raw.replace(/^@/, "");
-      return `https://t.me/${encodeURIComponent(handle)}`;
-    }
-    case "whatsapp": {
-      const digits = raw.replace(/[^\d+]/g, "").replace(/^\+/, "");
-      if (!digits) return null;
-      return `https://wa.me/${digits}`;
-    }
-    default:
-      return raw.includes(".") ? `https://${raw}` : null;
-  }
-}
+export { linkHref } from "./platforms";
