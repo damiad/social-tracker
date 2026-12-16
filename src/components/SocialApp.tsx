@@ -51,6 +51,19 @@ const EMPTY_FORM: ContactInput = {
   links: [{ platform: "instagram", value: "" }],
 };
 
+type SortMode = "newest" | "oldest" | "name" | "nearest";
+
+function formatAddedOn(iso: string | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppProps) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +74,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [cityFilter, setCityFilter] = useState("");
   const [minRating, setMinRating] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
+  const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [originMode, setOriginMode] = useState<OriginMode>("none");
   const [origin, setOrigin] = useState<{
     lat: number;
@@ -176,12 +190,29 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         return true;
       })
       .sort((a, b) => {
-        if (origin != null) {
-          return (a.distanceKm ?? 0) - (b.distanceKm ?? 0);
+        const mode =
+          sortMode === "nearest" && origin == null ? "newest" : sortMode;
+        if (mode === "nearest") {
+          return (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity);
+        }
+        if (mode === "newest") {
+          return (b.createdAt || "").localeCompare(a.createdAt || "");
+        }
+        if (mode === "oldest") {
+          return (a.createdAt || "").localeCompare(b.createdAt || "");
         }
         return a.name.localeCompare(b.name);
       });
-  }, [contacts, query, country, cityFilter, minRating, distanceKm, origin]);
+  }, [
+    contacts,
+    query,
+    country,
+    cityFilter,
+    minRating,
+    distanceKm,
+    origin,
+    sortMode,
+  ]);
 
   const selected = filtered.find((c) => c.id === selectedId) ||
     contacts.find((c) => c.id === selectedId) ||
@@ -627,25 +658,42 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
           </div>
 
           <div className="rounded-[28px] border border-white/10 bg-[#07151c]/70 p-5 backdrop-blur-sm">
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-lg text-[#f2f8f6]">People</h2>
-              {hasSamples ? (
-                <button
-                  type="button"
-                  onClick={() => void clearSamples()}
-                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
-                >
-                  Clear sample people
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void loadSamples()}
-                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
-                >
-                  Load sample people
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-[#8eaaa4]">
+                  Sort
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    className="rounded-full border border-white/10 bg-[#0b1f27] px-3 py-1.5 text-sm text-[#e8f2ef]"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name">Name A–Z</option>
+                    <option value="nearest" disabled={origin == null}>
+                      Nearest
+                    </option>
+                  </select>
+                </label>
+                {hasSamples ? (
+                  <button
+                    type="button"
+                    onClick={() => void clearSamples()}
+                    className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
+                  >
+                    Clear sample people
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void loadSamples()}
+                    className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
+                  >
+                    Load sample people
+                  </button>
+                )}
+              </div>
             </div>
 
             {loading && (
@@ -683,6 +731,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                           {getCountryFlag(c.countryCode)} {c.city},{" "}
                           {c.countryName}
                           {c.distanceKm != null ? ` · ${c.distanceKm} km` : ""}
+                          {c.createdAt
+                            ? ` · added ${formatAddedOn(c.createdAt)}`
+                            : ""}
                         </div>
                       </div>
                       <div className="text-sm text-[#f2c14e]">
@@ -710,6 +761,15 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       {getCountryFlag(selected.countryCode)} {selected.city},{" "}
                       {selected.countryName}
                     </p>
+                    {selected.createdAt && (
+                      <p className="mt-1 text-xs text-[#6f8b85]">
+                        Added {formatAddedOn(selected.createdAt)}
+                        {selected.updatedAt &&
+                        selected.updatedAt !== selected.createdAt
+                          ? ` · updated ${formatAddedOn(selected.updatedAt)}`
+                          : ""}
+                      </p>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <button
