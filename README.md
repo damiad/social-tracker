@@ -14,11 +14,11 @@ In [Firebase Console](https://console.firebase.google.com/project/social-worldwi
 
 1. **Authentication** → enable **Google**
 2. **Authentication → Settings → Authorized domains** → add `localhost` and `damiad.github.io`
-3. **Firestore Database** → Create database if needed
-4. Deploy rules (after `firebase login`):
-   ```bash
-   npx firebase-tools deploy --only firestore:rules --project social-worldwide
-   ```
+3. **Firestore Database** → Create database if needed (start locked down is fine)
+4. **Rules** — this repo’s `firestore.rules` replaces the deny-all stub. Either:
+   - **Fast:** Firebase Console → Firestore → Rules → paste contents of `firestore.rules` → Publish  
+   - **CI:** add secret `FIREBASE_SERVICE_ACCOUNT` (JSON key for a service account on `social-worldwide` with Firebase Rules Admin) — workflow `Deploy Firestore rules` publishes on push  
+   - **Local:** `FIREBASE_SERVICE_ACCOUNT='$(cat key.json)' npm run deploy:rules`
 
 ### 2. GitHub Actions secrets
 
