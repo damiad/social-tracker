@@ -50,7 +50,7 @@ npm run build        # tsc --noEmit && vite build — must pass before every com
 - **Use Firebase project `social-worldwide`** (not net-worth). Data path: `artifacts/social-tracker/users/{uid}/contacts/{id}`.
 - **Authorized domain:** for Pages, `damiad.github.io` must be listed under Firebase Authentication → Authorized domains (one-time).
 - Firebase web config is loaded from env (`VITE_FIREBASE_*`). Never commit `.env.local` or real keys. Pages CI reads `FIREBASE_*` repo secrets.
-- Keep `firestore.rules` owner-only for `artifacts/social-tracker/users/{uid}/**`. Deploy via Console paste, `npm run deploy:rules`, or the `Deploy Firestore rules` workflow + `FIREBASE_SERVICE_ACCOUNT` secret.
+- Keep `firestore.rules` owner-only for `artifacts/social-tracker/users/{uid}/**`. Source of truth is the repo file. CI deploys it only when `FIREBASE_SERVICE_ACCOUNT` is set (Actions secret); otherwise paste/publish from Console. The agent cannot push rules without that secret.
 - **Privacy:** each signed-in user only reads/writes their own contacts. Never weaken Firestore access in client code.
 - **Device-only mode** is allowed; on Google sign-in, merge local contacts into the cloud account.
 - **Sample people** must stay labelled `sample` and be clearable.
