@@ -70,6 +70,17 @@ function formatAddedOn(iso: string | undefined): string {
   });
 }
 
+/** Compact month/year for list rows — stays visually quiet. */
+function formatMonthYear(iso: string | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+  });
+}
+
 export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppProps) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -913,18 +924,28 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="font-medium text-[#f2f8f6]">
-                            {c.name}
-                            {archived && (
-                              <span className="ml-2 text-[10px] uppercase tracking-wide text-[#c4a574]">
-                                archived
-                              </span>
-                            )}
-                            {c.isSample && (
-                              <span className="ml-2 text-[10px] uppercase tracking-wide text-[#8eaaa4]">
-                                sample
-                              </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-medium text-[#f2f8f6]">
+                              {c.name}
+                              {archived && (
+                                <span className="ml-2 text-[10px] uppercase tracking-wide text-[#c4a574]">
+                                  archived
+                                </span>
+                              )}
+                              {c.isSample && (
+                                <span className="ml-2 text-[10px] uppercase tracking-wide text-[#8eaaa4]">
+                                  sample
+                                </span>
+                              )}
+                            </div>
+                            {c.createdAt && (
+                              <time
+                                dateTime={c.createdAt}
+                                className="shrink-0 text-[10px] tabular-nums text-[#5f7872]"
+                              >
+                                {formatMonthYear(c.createdAt)}
+                              </time>
                             )}
                           </div>
                           <div className="mt-0.5 text-sm text-[#8eaaa4]">
@@ -933,13 +954,15 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                             {c.distanceKm != null
                               ? ` · ${c.distanceKm} km`
                               : ""}
-                            {c.createdAt
-                              ? ` · added ${formatAddedOn(c.createdAt)}`
-                              : ""}
                           </div>
+                          {c.note && (
+                            <p className="mt-1 line-clamp-2 text-sm leading-snug text-[#c5dbd5]">
+                              {c.note}
+                            </p>
+                          )}
                         </div>
-                        <div className="text-sm text-[#f2c14e]">
-                          {c.rating ? `${"★".repeat(c.rating)}` : "—"}
+                        <div className="shrink-0 text-sm text-[#f2c14e]">
+                          {c.rating ? `${"★".repeat(c.rating)}` : ""}
                         </div>
                       </div>
                     </button>
