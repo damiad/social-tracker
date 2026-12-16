@@ -20,11 +20,15 @@ export interface Contact {
   lon: number;
   rating: number | null;
   note: string | null;
-  /** Ordered social / chat links — extend via LINK_PLATFORMS */
+  /** Optional where/when you met — free text e.g. "Lisbon hostel, Mar 2024" */
+  metAt: string | null;
+  /** Ordered social / chat links — first = preferred; reorder in the form */
   links: ContactLink[];
   isSample: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Set automatically when you open/copy a social link */
+  lastContactedAt: string | null;
   distanceKm?: number;
 }
 
@@ -37,6 +41,7 @@ export interface ContactInput {
   lon: number;
   rating?: number | null;
   note?: string | null;
+  metAt?: string | null;
   links?: ContactLink[];
 }
 

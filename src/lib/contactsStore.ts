@@ -61,10 +61,12 @@ function normalizeInput(
     lon: Number(input.lon),
     rating,
     note: input.note?.trim().slice(0, 500) || null,
+    metAt: input.metAt?.trim().slice(0, 200) || null,
     links: sanitizeLinks(input.links),
     isSample,
     createdAt: now,
     updatedAt: now,
+    lastContactedAt: null,
   };
 }
 
@@ -136,13 +138,38 @@ export async function updateContact(
     cloudReady(uid) ? await listContacts(uid) : readLocal()
   ).find((c) => c.id === id);
   if (!existing) return null;
-  const updated = normalizeInput(input, false, id);
+  const updated = normalizeInput(input, existing.isSample, id);
   updated.createdAt = existing.createdAt;
   updated.updatedAt = new Date().toISOString();
+  updated.lastContactedAt = existing.lastContactedAt ?? null;
 
   if (!cloudReady(uid)) {
     const all = readLocal().map((c) => (c.id === id ? updated : c));
     writeLocal(all);
+    return updated;
+  }
+  await setDoc(contactDoc(uid, id), updated);
+  writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
+  return updated;
+}
+
+/** Bump lastContactedAt when the owner opens/copies a social link. */
+export async function touchLastContacted(
+  uid: string | null,
+  id: string,
+): Promise<Contact | null> {
+  const existing = (
+    cloudReady(uid) ? await listContacts(uid) : readLocal()
+  ).find((c) => c.id === id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  const updated: Contact = {
+    ...existing,
+    lastContactedAt: now,
+    updatedAt: now,
+  };
+  if (!cloudReady(uid)) {
+    writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
     return updated;
   }
   await setDoc(contactDoc(uid, id), updated);
@@ -240,8 +267,8 @@ export async function importContactsJson(
 
   const cleaned = incoming
     .filter((c) => c && typeof c.name === "string" && c.city && c.countryCode)
-    .map((c) =>
-      normalizeInput(
+    .map((c) => {
+      const contact = normalizeInput(
         {
           name: String(c.name),
           city: String(c.city),
@@ -251,12 +278,20 @@ export async function importContactsJson(
           lon: Number(c.lon),
           rating: c.rating,
           note: c.note,
+          metAt: c.metAt,
           links: c.links,
         },
         Boolean(c.isSample),
         typeof c.id === "string" && c.id ? c.id : undefined,
-      ),
-    )
+      );
+      if (typeof c.createdAt === "string" && c.createdAt) {
+        contact.createdAt = c.createdAt;
+      }
+      if (typeof c.lastContactedAt === "string" && c.lastContactedAt) {
+        contact.lastContactedAt = c.lastContactedAt;
+      }
+      return contact;
+    })
     .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
 
   if (!cloudReady(uid)) {

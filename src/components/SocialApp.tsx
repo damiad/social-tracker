@@ -8,6 +8,7 @@ import {
   importContactsJson,
   listContacts,
   loadSampleContacts,
+  touchLastContacted,
   updateContact,
 } from "@/lib/contactsStore";
 import { searchCities } from "@/lib/geocode";
@@ -49,10 +50,11 @@ const EMPTY_FORM: ContactInput = {
   lon: 0,
   rating: null,
   note: "",
+  metAt: "",
   links: [{ platform: "instagram", value: "" }],
 };
 
-type SortMode = "newest" | "oldest" | "name" | "nearest";
+type SortMode = "newest" | "oldest" | "name" | "nearest" | "recent";
 
 function formatAddedOn(iso: string | undefined): string {
   if (!iso) return "";
@@ -202,6 +204,11 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         if (mode === "oldest") {
           return (a.createdAt || "").localeCompare(b.createdAt || "");
         }
+        if (mode === "recent") {
+          return (b.lastContactedAt || "").localeCompare(
+            a.lastContactedAt || "",
+          );
+        }
         return a.name.localeCompare(b.name);
       });
   }, [
@@ -238,6 +245,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       lon: contact.lon,
       rating: contact.rating,
       note: contact.note || "",
+      metAt: contact.metAt || "",
       links:
         contact.links.length > 0
           ? contact.links
@@ -282,6 +290,31 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       ...prev,
       links: (prev.links || []).filter((_, i) => i !== index),
     }));
+  }
+
+  function moveLinkRow(index: number, direction: -1 | 1) {
+    setForm((prev) => {
+      const links = [...(prev.links || [])];
+      const next = index + direction;
+      if (next < 0 || next >= links.length) return prev;
+      const tmp = links[index];
+      links[index] = links[next]!;
+      links[next] = tmp!;
+      return { ...prev, links };
+    });
+  }
+
+  async function onSocialAction(contactId: string) {
+    try {
+      const updated = await touchLastContacted(uid, contactId);
+      if (updated) {
+        setContacts((prev) =>
+          prev.map((c) => (c.id === contactId ? updated : c)),
+        );
+      }
+    } catch (err) {
+      console.error(err);
+    }
   }
 
   async function onSave(e: FormEvent) {
@@ -671,6 +704,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                   >
                     <option value="newest">Newest first</option>
                     <option value="oldest">Oldest first</option>
+                    <option value="recent">Recently contacted</option>
                     <option value="name">Name A–Z</option>
                     <option value="nearest" disabled={origin == null}>
                       Nearest
@@ -762,12 +796,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       {getCountryFlag(selected.countryCode)} {selected.city},{" "}
                       {selected.countryName}
                     </p>
-                    {selected.createdAt && (
+                    {(selected.metAt ||
+                      selected.createdAt ||
+                      selected.lastContactedAt) && (
                       <p className="mt-1 text-xs text-[#6f8b85]">
-                        Added {formatAddedOn(selected.createdAt)}
-                        {selected.updatedAt &&
-                        selected.updatedAt !== selected.createdAt
-                          ? ` · updated ${formatAddedOn(selected.updatedAt)}`
+                        {selected.metAt ? `Met: ${selected.metAt}` : ""}
+                        {selected.metAt && selected.createdAt ? " · " : ""}
+                        {selected.createdAt
+                          ? `Added ${formatAddedOn(selected.createdAt)}`
+                          : ""}
+                        {selected.lastContactedAt
+                          ? ` · Contacted ${formatAddedOn(selected.lastContactedAt)}`
                           : ""}
                       </p>
                     )}
@@ -808,6 +847,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                             title={`Copy ${def.label} ID`}
                             onClick={() => {
                               void navigator.clipboard?.writeText(link.value);
+                              void onSocialAction(selected.id);
                             }}
                           >
                             {def.label}: {link.value}
@@ -821,6 +861,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                           target="_blank"
                           rel="noreferrer"
                           className={className}
+                          onClick={() => void onSocialAction(selected.id)}
                         >
                           {def.label}
                         </a>
@@ -927,6 +968,18 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             </label>
 
             <label className="mt-3 block text-xs text-[#8eaaa4]">
+              Met at (optional)
+              <input
+                value={form.metAt || ""}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, metAt: e.target.value }))
+                }
+                placeholder="Lisbon hostel, Mar 2024"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+            </label>
+
+            <label className="mt-3 block text-xs text-[#8eaaa4]">
               Note (optional)
               <textarea
                 value={form.note || ""}
@@ -941,7 +994,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
-                  Links (Instagram, WhatsApp, Telegram, WeChat, …)
+                  Links — order = preference (↑↓ to reorder)
                 </p>
                 <button
                   type="button"
@@ -954,8 +1007,29 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               <div className="space-y-2">
                 {(form.links || []).map((link, index) => {
                   const def = getPlatform(link.platform);
+                  const linksLen = form.links?.length ?? 0;
                   return (
                     <div key={index} className="flex gap-2">
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => moveLinkRow(index, -1)}
+                          className="px-1 text-[10px] text-[#8eaaa4] hover:text-white disabled:opacity-30"
+                          aria-label="Move link up"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index >= linksLen - 1}
+                          onClick={() => moveLinkRow(index, 1)}
+                          className="px-1 text-[10px] text-[#8eaaa4] hover:text-white disabled:opacity-30"
+                          aria-label="Move link down"
+                        >
+                          ↓
+                        </button>
+                      </div>
                       <select
                         value={link.platform}
                         onChange={(e) =>
