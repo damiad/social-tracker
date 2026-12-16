@@ -800,7 +800,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Name, city, note, @handle, phone, WeChat…"
+                placeholder="Name, city, @handle, phone, Messenger, WeChat…"
                 className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-4 py-2.5 text-sm outline-none ring-[#5ec8c0] placeholder:text-[#6f8b85] focus:ring-1"
               />
             </label>
@@ -1214,7 +1214,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
-                  Links — order = preference (↑↓ to reorder)
+                  Links — order = preference (↑↓). Telegram: add @handle and/or
+                  phone as separate rows.
                 </p>
                 <button
                   type="button"
