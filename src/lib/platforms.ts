@@ -1,6 +1,8 @@
 /**
  * Social / messaging platforms.
  * Add a row here to support a new network — UI, validation, and hrefs pick it up.
+ *
+ * Telegram: store username and/or phone as separate link rows (Add link twice).
  */
 export interface LinkPlatformDef {
   id: string;
@@ -20,8 +22,51 @@ function stripAt(value: string): string {
 function asUrlOrNull(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
-  if (/^https?:\/\//i.test(v)) return v;
+  if (/^https?:\/\//i.test(v) || /^tg:\/\//i.test(v)) return v;
   return v.includes(".") ? `https://${v}` : null;
+}
+
+function digitsOnly(raw: string): string {
+  return raw.replace(/[^\d]/g, "");
+}
+
+/** Phone-like if mostly digits and long enough for an intl number. */
+function looksLikePhone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes("t.me/")) return false;
+  const digits = digitsOnly(trimmed);
+  if (digits.length < 8 || digits.length > 15) return false;
+  // Allow +, spaces, dashes, parentheses — reject clear usernames with letters
+  return /^[\d\s+\-().]+$/.test(trimmed);
+}
+
+function telegramHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) || /^tg:\/\//i.test(trimmed)) return trimmed;
+
+  if (looksLikePhone(trimmed)) {
+    const phone = digitsOnly(trimmed);
+    // Opens Telegram chat by phone when the app is installed
+    return `tg://resolve?phone=${phone}`;
+  }
+
+  const handle = stripAt(trimmed);
+  if (!handle) return null;
+  return `https://t.me/${encodeURIComponent(handle)}`;
+}
+
+function messengerHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+
+  const handle = stripAt(trimmed)
+    .replace(/^m\.me\//i, "")
+    .replace(/^facebook\.com\//i, "");
+  if (!handle) return null;
+  return `https://m.me/${encodeURIComponent(handle)}`;
 }
 
 export const LINK_PLATFORMS: LinkPlatformDef[] = [
@@ -45,7 +90,8 @@ export const LINK_PLATFORMS: LinkPlatformDef[] = [
     action: "open",
     toHref: (raw) => {
       if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
-      const digits = raw.replace(/[^\d+]/g, "").replace(/^\+/, "");
+      const digits = digitsOnly(raw).replace(/^\+/, "");
+      // digitsOnly already stripped +
       if (!digits) return null;
       return `https://wa.me/${digits}`;
     },
@@ -53,14 +99,16 @@ export const LINK_PLATFORMS: LinkPlatformDef[] = [
   {
     id: "telegram",
     label: "Telegram",
-    placeholder: "@handle",
+    placeholder: "@handle or +971…",
     action: "open",
-    toHref: (raw) => {
-      const handle = stripAt(raw);
-      if (!handle) return null;
-      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
-      return `https://t.me/${encodeURIComponent(handle)}`;
-    },
+    toHref: telegramHref,
+  },
+  {
+    id: "messenger",
+    label: "Messenger",
+    placeholder: "@username or m.me/…",
+    action: "open",
+    toHref: messengerHref,
   },
   {
     id: "wechat",
@@ -84,6 +132,7 @@ export const LINK_PLATFORM_IDS = [
   "instagram",
   "whatsapp",
   "telegram",
+  "messenger",
   "wechat",
   "other",
 ] as const;
