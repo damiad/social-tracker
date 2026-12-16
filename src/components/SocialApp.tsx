@@ -1,0 +1,869 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { GlobeView } from "./GlobeView";
+import { getCountryFlag, haversineKm, linkHref } from "@/lib/geo";
+import type {
+  Contact,
+  ContactInput,
+  ContactLink,
+  GeoResult,
+  LinkPlatform,
+} from "@/lib/types";
+
+interface Me {
+  name: string;
+  email: string;
+  simulated: boolean;
+}
+
+type OriginMode = "none" | "here" | "city";
+
+const DISTANCE_OPTIONS = [
+  { label: "Anywhere", value: 0 },
+  { label: "50 km", value: 50 },
+  { label: "150 km", value: 150 },
+  { label: "500 km", value: 500 },
+  { label: "1,000 km", value: 1000 },
+  { label: "2,500 km", value: 2500 },
+];
+
+const EMPTY_FORM: ContactInput = {
+  name: "",
+  city: "",
+  countryCode: "",
+  countryName: "",
+  lat: 0,
+  lon: 0,
+  rating: null,
+  note: "",
+  links: [{ platform: "instagram", value: "" }],
+};
+
+export function SocialApp() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("");
+  const [cityFilter, setCityFilter] = useState("");
+  const [minRating, setMinRating] = useState(0);
+  const [distanceKm, setDistanceKm] = useState(0);
+  const [originMode, setOriginMode] = useState<OriginMode>("none");
+  const [origin, setOrigin] = useState<{
+    lat: number;
+    lon: number;
+    label: string;
+  } | null>(null);
+  const [originQuery, setOriginQuery] = useState("");
+  const [originResults, setOriginResults] = useState<GeoResult[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Contact | null>(null);
+  const [form, setForm] = useState<ContactInput>(EMPTY_FORM);
+  const [cityQuery, setCityQuery] = useState("");
+  const [cityResults, setCityResults] = useState<GeoResult[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  async function loadAll() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [meRes, contactsRes] = await Promise.all([
+        fetch("/api/me"),
+        fetch("/api/contacts"),
+      ]);
+      if (!meRes.ok || !contactsRes.ok) {
+        throw new Error("Failed to load");
+      }
+      const meData = (await meRes.json()) as Me;
+      const contactsData = (await contactsRes.json()) as { contacts: Contact[] };
+      setMe(meData);
+      setContacts(contactsData.contacts);
+    } catch {
+      setError("Could not load your people. Refresh and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  useEffect(() => {
+    if (cityQuery.trim().length < 2) {
+      setCityResults([]);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const res = await fetch(
+        `/api/geocode?q=${encodeURIComponent(cityQuery.trim())}`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { results: GeoResult[] };
+      setCityResults(data.results || []);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [cityQuery]);
+
+  useEffect(() => {
+    if (originMode !== "city" || originQuery.trim().length < 2) {
+      setOriginResults([]);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const res = await fetch(
+        `/api/geocode?q=${encodeURIComponent(originQuery.trim())}`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { results: GeoResult[] };
+      setOriginResults(data.results || []);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [originQuery, originMode]);
+
+  const countries = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of contacts) map.set(c.countryCode, c.countryName);
+    return Array.from(map.entries())
+      .map(([code, name]) => ({ code, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [contacts]);
+
+  const cities = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of contacts) {
+      if (!country || c.countryCode === country) set.add(c.city);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [contacts, country]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return contacts
+      .map((c) => {
+        const distance =
+          origin != null
+            ? Math.round(haversineKm(origin.lat, origin.lon, c.lat, c.lon))
+            : undefined;
+        return { ...c, distanceKm: distance };
+      })
+      .filter((c) => {
+        if (q && !`${c.name} ${c.city} ${c.countryName} ${c.note || ""}`
+          .toLowerCase()
+          .includes(q)) {
+          return false;
+        }
+        if (country && c.countryCode !== country) return false;
+        if (cityFilter && c.city !== cityFilter) return false;
+        if (minRating > 0 && (c.rating ?? 0) < minRating) return false;
+        if (distanceKm > 0 && origin != null) {
+          if ((c.distanceKm ?? Infinity) > distanceKm) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (origin != null) {
+          return (a.distanceKm ?? 0) - (b.distanceKm ?? 0);
+        }
+        return a.name.localeCompare(b.name);
+      });
+  }, [contacts, query, country, cityFilter, minRating, distanceKm, origin]);
+
+  const selected = filtered.find((c) => c.id === selectedId) ||
+    contacts.find((c) => c.id === selectedId) ||
+    null;
+
+  function openCreate() {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setCityQuery("");
+    setCityResults([]);
+    setFormOpen(true);
+  }
+
+  function openEdit(contact: Contact) {
+    setEditing(contact);
+    setForm({
+      name: contact.name,
+      city: contact.city,
+      countryCode: contact.countryCode,
+      countryName: contact.countryName,
+      lat: contact.lat,
+      lon: contact.lon,
+      rating: contact.rating,
+      note: contact.note || "",
+      links:
+        contact.links.length > 0
+          ? contact.links
+          : [{ platform: "instagram", value: "" }],
+    });
+    setCityQuery(`${contact.city}, ${contact.countryName}`);
+    setCityResults([]);
+    setFormOpen(true);
+  }
+
+  function pickCity(result: GeoResult) {
+    setForm((prev) => ({
+      ...prev,
+      city: result.city,
+      countryCode: result.countryCode,
+      countryName: result.countryName,
+      lat: result.lat,
+      lon: result.lon,
+    }));
+    setCityQuery(result.label);
+    setCityResults([]);
+  }
+
+  function updateLink(index: number, patch: Partial<ContactLink>) {
+    setForm((prev) => {
+      const links = [...(prev.links || [])];
+      links[index] = { ...links[index], ...patch } as ContactLink;
+      return { ...prev, links };
+    });
+  }
+
+  function addLinkRow() {
+    setForm((prev) => ({
+      ...prev,
+      links: [...(prev.links || []), { platform: "instagram", value: "" }],
+    }));
+  }
+
+  function removeLinkRow(index: number) {
+    setForm((prev) => ({
+      ...prev,
+      links: (prev.links || []).filter((_, i) => i !== index),
+    }));
+  }
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim() || !form.city || !form.countryCode) {
+      setError("Name and a picked city are required.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const payload: ContactInput = {
+        ...form,
+        links: (form.links || []).filter((l) => l.value.trim()),
+      };
+      const res = await fetch(
+        editing ? `/api/contacts/${editing.id}` : "/api/contacts",
+        {
+          method: editing ? "PUT" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      if (!res.ok) throw new Error("save_failed");
+      const data = (await res.json()) as { contact: Contact };
+      setContacts((prev) => {
+        const others = prev.filter((c) => c.id !== data.contact.id);
+        return [...others, data.contact].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
+      });
+      setSelectedId(data.contact.id);
+      setFormOpen(false);
+    } catch {
+      setError("Could not save that person.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDelete(id: string) {
+    if (!confirm("Remove this person?")) return;
+    const res = await fetch(`/api/contacts/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      setError("Could not delete.");
+      return;
+    }
+    setContacts((prev) => prev.filter((c) => c.id !== id));
+    if (selectedId === id) setSelectedId(null);
+    if (editing?.id === id) setFormOpen(false);
+  }
+
+  async function clearSamples() {
+    const res = await fetch("/api/contacts/samples", { method: "DELETE" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { contacts: Contact[] };
+    setContacts(data.contacts);
+    try {
+      localStorage.setItem("social_tracker_samples_dismissed", "1");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function loadSamples() {
+    const res = await fetch("/api/contacts/samples", { method: "POST" });
+    if (!res.ok) {
+      setError("Could not load sample people.");
+      return;
+    }
+    const data = (await res.json()) as { contacts: Contact[] };
+    setContacts(data.contacts);
+    try {
+      localStorage.removeItem("social_tracker_samples_dismissed");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    if (loading || contacts.length > 0) return;
+    try {
+      if (localStorage.getItem("social_tracker_samples_dismissed") === "1") {
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
+    void loadSamples();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
+  function useMyLocation() {
+    if (!navigator.geolocation) {
+      setError("Geolocation is not available in this browser.");
+      return;
+    }
+    setOriginMode("here");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setOrigin({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          label: "My current location",
+        });
+        setError(null);
+      },
+      () => {
+        setError("Could not read your location. Pick a city instead.");
+        setOriginMode("city");
+      },
+      { enableHighAccuracy: false, timeout: 8000 },
+    );
+  }
+
+  const hasSamples = contacts.some((c) => c.isSample);
+
+  return (
+    <div className="app-shell min-h-screen text-[#e8f2ef]">
+      <header className="relative z-20 px-5 pt-6 sm:px-8 lg:px-10">
+        <div className="mx-auto flex max-w-[1400px] items-end justify-between gap-4">
+          <div>
+            <p className="font-display text-4xl tracking-tight text-[#f4f7f5] sm:text-5xl">
+              Social Tracker
+            </p>
+            <p className="mt-2 max-w-xl text-sm text-[#9bb8b2] sm:text-base">
+              Your people on a globe — find who is nearby when you land.
+            </p>
+          </div>
+          <div className="hidden text-right text-sm text-[#8eaaa4] sm:block">
+            {me && (
+              <>
+                <div className="text-[#d5e8e3]">{me.name}</div>
+                <div>{me.email}</div>
+                {me.simulated && (
+                  <div className="mt-1 text-xs text-amber-300/80">
+                    Local preview uses a simulated viewer
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="relative z-10 mx-auto grid max-w-[1400px] gap-5 px-5 py-6 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:px-10">
+        <section className="overflow-hidden rounded-[28px] border border-white/10 bg-[#07151c]/55 shadow-[0_30px_80px_rgba(0,0,0,0.35)] backdrop-blur-sm">
+          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-5 py-3">
+            <div>
+              <h2 className="font-display text-lg text-[#f2f8f6]">Globe</h2>
+              <p className="text-xs text-[#7f9c96]">
+                {filtered.length} people shown
+                {origin ? ` · from ${origin.label}` : ""}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="rounded-full bg-[#f2c14e] px-4 py-2 text-sm font-semibold text-[#1a1404] transition hover:bg-[#ffd76a]"
+            >
+              Add person
+            </button>
+          </div>
+          <div className="h-[52vh] min-h-[420px]">
+            <GlobeView
+              contacts={filtered}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              origin={origin}
+            />
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <div className="rounded-[28px] border border-white/10 bg-[#07151c]/70 p-5 backdrop-blur-sm">
+            <h2 className="font-display text-lg text-[#f2f8f6]">Find nearby</h2>
+            <p className="mt-1 text-sm text-[#7f9c96]">
+              Set where you are, then filter by distance, country, or city.
+            </p>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={useMyLocation}
+                className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                  originMode === "here"
+                    ? "border-[#5ec8c0] bg-[#5ec8c0]/15 text-[#d8fffa]"
+                    : "border-white/10 text-[#b7d0ca] hover:border-white/25"
+                }`}
+              >
+                Use my location
+              </button>
+              <button
+                type="button"
+                onClick={() => setOriginMode("city")}
+                className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                  originMode === "city"
+                    ? "border-[#5ec8c0] bg-[#5ec8c0]/15 text-[#d8fffa]"
+                    : "border-white/10 text-[#b7d0ca] hover:border-white/25"
+                }`}
+              >
+                Pick a city
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOriginMode("none");
+                  setOrigin(null);
+                  setDistanceKm(0);
+                }}
+                className="rounded-full border border-white/10 px-3 py-1.5 text-sm text-[#b7d0ca] hover:border-white/25"
+              >
+                Clear
+              </button>
+            </div>
+
+            {originMode === "city" && (
+              <div className="relative mt-3">
+                <input
+                  value={originQuery}
+                  onChange={(e) => setOriginQuery(e.target.value)}
+                  placeholder="Search city for your stay…"
+                  className="w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-4 py-3 text-sm outline-none ring-[#5ec8c0] placeholder:text-[#6f8b85] focus:ring-1"
+                />
+                {originResults.length > 0 && (
+                  <ul className="absolute z-30 mt-1 max-h-48 w-full overflow-auto rounded-2xl border border-white/10 bg-[#0b1f27] py-1 shadow-xl">
+                    {originResults.map((r) => (
+                      <li key={`${r.label}-${r.lat}`}>
+                        <button
+                          type="button"
+                          className="block w-full px-4 py-2 text-left text-sm hover:bg-white/5"
+                          onClick={() => {
+                            setOrigin({
+                              lat: r.lat,
+                              lon: r.lon,
+                              label: r.label,
+                            });
+                            setOriginQuery(r.label);
+                            setOriginResults([]);
+                          }}
+                        >
+                          {r.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-[#8eaaa4]">
+                Distance
+                <select
+                  value={distanceKm}
+                  onChange={(e) => setDistanceKm(Number(e.target.value))}
+                  disabled={!origin}
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-3 py-2.5 text-sm text-[#e8f2ef] disabled:opacity-40"
+                >
+                  {DISTANCE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-[#8eaaa4]">
+                Country
+                <select
+                  value={country}
+                  onChange={(e) => {
+                    setCountry(e.target.value);
+                    setCityFilter("");
+                  }}
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-3 py-2.5 text-sm"
+                >
+                  <option value="">All countries</option>
+                  {countries.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {getCountryFlag(c.code)} {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-[#8eaaa4]">
+                City
+                <select
+                  value={cityFilter}
+                  onChange={(e) => setCityFilter(e.target.value)}
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-3 py-2.5 text-sm"
+                >
+                  <option value="">All cities</option>
+                  {cities.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-[#8eaaa4]">
+                Min rating
+                <select
+                  value={minRating}
+                  onChange={(e) => setMinRating(Number(e.target.value))}
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-3 py-2.5 text-sm"
+                >
+                  <option value={0}>Any</option>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n}+
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="mt-3 block text-xs text-[#8eaaa4]">
+              Search
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name, note, city…"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-4 py-2.5 text-sm outline-none ring-[#5ec8c0] placeholder:text-[#6f8b85] focus:ring-1"
+              />
+            </label>
+          </div>
+
+          <div className="rounded-[28px] border border-white/10 bg-[#07151c]/70 p-5 backdrop-blur-sm">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg text-[#f2f8f6]">People</h2>
+              {hasSamples ? (
+                <button
+                  type="button"
+                  onClick={() => void clearSamples()}
+                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
+                >
+                  Clear sample people
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void loadSamples()}
+                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:text-[#d5e8e3] hover:underline"
+                >
+                  Load sample people
+                </button>
+              )}
+            </div>
+
+            {loading && (
+              <p className="text-sm text-[#8eaaa4]">Loading your network…</p>
+            )}
+            {error && (
+              <p className="mb-3 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+                {error}
+              </p>
+            )}
+
+            <ul className="max-h-[42vh] space-y-2 overflow-auto pr-1">
+              {filtered.map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(c.id)}
+                    className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
+                      selectedId === c.id
+                        ? "border-[#f2c14e]/50 bg-[#f2c14e]/10"
+                        : "border-white/8 bg-white/[0.02] hover:border-white/20"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-[#f2f8f6]">
+                          {c.name}
+                          {c.isSample && (
+                            <span className="ml-2 text-[10px] uppercase tracking-wide text-[#8eaaa4]">
+                              sample
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-sm text-[#8eaaa4]">
+                          {getCountryFlag(c.countryCode)} {c.city},{" "}
+                          {c.countryName}
+                          {c.distanceKm != null ? ` · ${c.distanceKm} km` : ""}
+                        </div>
+                      </div>
+                      <div className="text-sm text-[#f2c14e]">
+                        {c.rating ? `${"★".repeat(c.rating)}` : "—"}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              ))}
+              {!loading && filtered.length === 0 && (
+                <li className="text-sm text-[#8eaaa4]">
+                  No people match these filters.
+                </li>
+              )}
+            </ul>
+
+            {selected && (
+              <div className="mt-4 rounded-2xl border border-white/10 bg-[#0b1f27] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-xl text-[#f4f7f5]">
+                      {selected.name}
+                    </h3>
+                    <p className="text-sm text-[#8eaaa4]">
+                      {getCountryFlag(selected.countryCode)} {selected.city},{" "}
+                      {selected.countryName}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(selected)}
+                      className="rounded-full border border-white/15 px-3 py-1 text-xs text-[#d5e8e3] hover:border-white/30"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onDelete(selected.id)}
+                      className="rounded-full border border-rose-400/30 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+                {selected.note && (
+                  <p className="mt-3 text-sm text-[#c5dbd5]">{selected.note}</p>
+                )}
+                {selected.links.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {selected.links.map((link) => {
+                      const href = linkHref(link.platform, link.value);
+                      if (!href) return null;
+                      return (
+                        <a
+                          key={`${link.platform}-${link.value}`}
+                          href={href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-full border border-[#5ec8c0]/30 bg-[#5ec8c0]/10 px-3 py-1 text-xs capitalize text-[#d8fffa] hover:bg-[#5ec8c0]/20"
+                        >
+                          {link.platform}
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {formOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center">
+          <form
+            onSubmit={(e) => void onSave(e)}
+            className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-[28px] border border-white/10 bg-[#0b1a20] p-5 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display text-2xl text-[#f4f7f5]">
+                {editing ? "Edit person" : "Add person"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="text-sm text-[#8eaaa4] hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <label className="block text-xs text-[#8eaaa4]">
+              Name
+              <input
+                required
+                value={form.name}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, name: e.target.value }))
+                }
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+            </label>
+
+            <label className="relative mt-3 block text-xs text-[#8eaaa4]">
+              City / country
+              <input
+                value={cityQuery}
+                onChange={(e) => {
+                  setCityQuery(e.target.value);
+                  setForm((prev) => ({
+                    ...prev,
+                    city: "",
+                    countryCode: "",
+                    countryName: "",
+                    lat: 0,
+                    lon: 0,
+                  }));
+                }}
+                placeholder="Start typing a city…"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+              {cityResults.length > 0 && (
+                <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-2xl border border-white/10 bg-[#0b1f27] py-1">
+                  {cityResults.map((r) => (
+                    <li key={`${r.label}-${r.lat}`}>
+                      <button
+                        type="button"
+                        className="block w-full px-4 py-2 text-left text-sm hover:bg-white/5"
+                        onClick={() => pickCity(r)}
+                      >
+                        {r.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {form.city && (
+                <p className="mt-1 text-[11px] text-[#5ec8c0]">
+                  Selected: {form.city}, {form.countryName}
+                </p>
+              )}
+            </label>
+
+            <label className="mt-3 block text-xs text-[#8eaaa4]">
+              Rating (optional)
+              <select
+                value={form.rating ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    rating: e.target.value ? Number(e.target.value) : null,
+                  }))
+                }
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm"
+              >
+                <option value="">No rating</option>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n} / 5
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="mt-3 block text-xs text-[#8eaaa4]">
+              Note (optional)
+              <textarea
+                value={form.note || ""}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, note: e.target.value }))
+                }
+                rows={3}
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+            </label>
+
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs text-[#8eaaa4]">
+                  Links (Instagram / WhatsApp / Telegram)
+                </p>
+                <button
+                  type="button"
+                  onClick={addLinkRow}
+                  className="text-xs text-[#5ec8c0] hover:underline"
+                >
+                  Add link
+                </button>
+              </div>
+              <div className="space-y-2">
+                {(form.links || []).map((link, index) => (
+                  <div key={index} className="flex gap-2">
+                    <select
+                      value={link.platform}
+                      onChange={(e) =>
+                        updateLink(index, {
+                          platform: e.target.value as LinkPlatform,
+                        })
+                      }
+                      className="w-32 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                    >
+                      <option value="instagram">Instagram</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="telegram">Telegram</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <input
+                      value={link.value}
+                      onChange={(e) =>
+                        updateLink(index, { value: e.target.value })
+                      }
+                      placeholder={
+                        link.platform === "whatsapp"
+                          ? "+9715..."
+                          : "@handle or url"
+                      }
+                      className="flex-1 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeLinkRow(index)}
+                      className="px-2 text-[#8eaaa4] hover:text-white"
+                      aria-label="Remove link"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving || !form.city}
+              className="mt-5 w-full rounded-full bg-[#f2c14e] px-4 py-3 text-sm font-semibold text-[#1a1404] transition hover:bg-[#ffd76a] disabled:opacity-50"
+            >
+              {saving ? "Saving…" : editing ? "Save changes" : "Save person"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
