@@ -1,0 +1,113 @@
+/**
+ * Social / messaging platforms.
+ * Add a row here to support a new network — UI, validation, and hrefs pick it up.
+ */
+export interface LinkPlatformDef {
+  id: string;
+  label: string;
+  /** Short hint under the value field */
+  placeholder: string;
+  inputMode?: "text" | "tel" | "url";
+  /** open = deep/web link; copy = ID you paste into the app (WeChat) */
+  action: "open" | "copy";
+  toHref: (raw: string) => string | null;
+}
+
+function stripAt(value: string): string {
+  return value.trim().replace(/^@/, "");
+}
+
+function asUrlOrNull(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (/^https?:\/\//i.test(v)) return v;
+  return v.includes(".") ? `https://${v}` : null;
+}
+
+export const LINK_PLATFORMS: LinkPlatformDef[] = [
+  {
+    id: "instagram",
+    label: "Instagram",
+    placeholder: "@handle",
+    action: "open",
+    toHref: (raw) => {
+      const handle = stripAt(raw);
+      if (!handle) return null;
+      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
+      return `https://instagram.com/${encodeURIComponent(handle)}`;
+    },
+  },
+  {
+    id: "whatsapp",
+    label: "WhatsApp",
+    placeholder: "+971 50 123 4567",
+    inputMode: "tel",
+    action: "open",
+    toHref: (raw) => {
+      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
+      const digits = raw.replace(/[^\d+]/g, "").replace(/^\+/, "");
+      if (!digits) return null;
+      return `https://wa.me/${digits}`;
+    },
+  },
+  {
+    id: "telegram",
+    label: "Telegram",
+    placeholder: "@handle",
+    action: "open",
+    toHref: (raw) => {
+      const handle = stripAt(raw);
+      if (!handle) return null;
+      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
+      return `https://t.me/${encodeURIComponent(handle)}`;
+    },
+  },
+  {
+    id: "wechat",
+    label: "WeChat",
+    placeholder: "WeChat ID",
+    action: "copy",
+    // No stable public profile URL — copy ID for paste into WeChat.
+    toHref: () => null,
+  },
+  {
+    id: "other",
+    label: "Other / URL",
+    placeholder: "https://…",
+    inputMode: "url",
+    action: "open",
+    toHref: asUrlOrNull,
+  },
+];
+
+export const LINK_PLATFORM_IDS = [
+  "instagram",
+  "whatsapp",
+  "telegram",
+  "wechat",
+  "other",
+] as const;
+
+export type KnownLinkPlatform = (typeof LINK_PLATFORM_IDS)[number];
+
+const byId = new Map(LINK_PLATFORMS.map((p) => [p.id, p]));
+
+export function getPlatform(id: string): LinkPlatformDef {
+  return (
+    byId.get(id) ?? {
+      id,
+      label: id,
+      placeholder: "Value",
+      action: "open" as const,
+      toHref: asUrlOrNull,
+    }
+  );
+}
+
+export function linkHref(platform: string, value: string): string | null {
+  return getPlatform(platform).toHref(value);
+}
+
+export function isKnownPlatform(id: string): boolean {
+  return byId.has(id);
+}

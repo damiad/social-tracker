@@ -11,7 +11,8 @@ import {
   updateContact,
 } from "@/lib/contactsStore";
 import { searchCities } from "@/lib/geocode";
-import { getCountryFlag, haversineKm, linkHref } from "@/lib/geo";
+import { getCountryFlag, haversineKm } from "@/lib/geo";
+import { LINK_PLATFORMS, getPlatform, linkHref } from "@/lib/platforms";
 import type {
   Contact,
   ContactInput,
@@ -794,17 +795,34 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 {selected.links.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {selected.links.map((link) => {
+                      const def = getPlatform(link.platform);
                       const href = linkHref(link.platform, link.value);
-                      if (!href) return null;
+                      const className =
+                        "rounded-full border border-[#5ec8c0]/30 bg-[#5ec8c0]/10 px-3 py-1 text-xs text-[#d8fffa] hover:bg-[#5ec8c0]/20";
+                      if (def.action === "copy" || !href) {
+                        return (
+                          <button
+                            key={`${link.platform}-${link.value}`}
+                            type="button"
+                            className={className}
+                            title={`Copy ${def.label} ID`}
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(link.value);
+                            }}
+                          >
+                            {def.label}: {link.value}
+                          </button>
+                        );
+                      }
                       return (
                         <a
                           key={`${link.platform}-${link.value}`}
                           href={href}
                           target="_blank"
                           rel="noreferrer"
-                          className="rounded-full border border-[#5ec8c0]/30 bg-[#5ec8c0]/10 px-3 py-1 text-xs capitalize text-[#d8fffa] hover:bg-[#5ec8c0]/20"
+                          className={className}
                         >
-                          {link.platform}
+                          {def.label}
                         </a>
                       );
                     })}
@@ -923,7 +941,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
-                  Links (Instagram / WhatsApp / Telegram)
+                  Links (Instagram, WhatsApp, Telegram, WeChat, …)
                 </p>
                 <button
                   type="button"
@@ -934,44 +952,45 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 </button>
               </div>
               <div className="space-y-2">
-                {(form.links || []).map((link, index) => (
-                  <div key={index} className="flex gap-2">
-                    <select
-                      value={link.platform}
-                      onChange={(e) =>
-                        updateLink(index, {
-                          platform: e.target.value as LinkPlatform,
-                        })
-                      }
-                      className="w-32 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
-                    >
-                      <option value="instagram">Instagram</option>
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="telegram">Telegram</option>
-                      <option value="other">Other</option>
-                    </select>
-                    <input
-                      value={link.value}
-                      onChange={(e) =>
-                        updateLink(index, { value: e.target.value })
-                      }
-                      placeholder={
-                        link.platform === "whatsapp"
-                          ? "+9715..."
-                          : "@handle or url"
-                      }
-                      className="flex-1 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeLinkRow(index)}
-                      className="px-2 text-[#8eaaa4] hover:text-white"
-                      aria-label="Remove link"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
+                {(form.links || []).map((link, index) => {
+                  const def = getPlatform(link.platform);
+                  return (
+                    <div key={index} className="flex gap-2">
+                      <select
+                        value={link.platform}
+                        onChange={(e) =>
+                          updateLink(index, {
+                            platform: e.target.value as LinkPlatform,
+                          })
+                        }
+                        className="w-36 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                      >
+                        {LINK_PLATFORMS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={link.value}
+                        onChange={(e) =>
+                          updateLink(index, { value: e.target.value })
+                        }
+                        placeholder={def.placeholder}
+                        inputMode={def.inputMode}
+                        className="flex-1 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeLinkRow(index)}
+                        className="px-2 text-[#8eaaa4] hover:text-white"
+                        aria-label="Remove link"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

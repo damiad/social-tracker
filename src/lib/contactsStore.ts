@@ -8,6 +8,7 @@ import {
 } from "firebase/firestore";
 import { APP_ID, db, firebaseConfigured } from "../firebase";
 import { SAMPLE_PEOPLE } from "./samplePeople";
+import { isKnownPlatform } from "./platforms";
 import type { Contact, ContactInput, ContactLink } from "./types";
 
 const LOCAL_KEY = "social-tracker-contacts-v1";
@@ -22,20 +23,22 @@ function newId(): string {
 
 function sanitizeLinks(links: ContactLink[] | undefined): ContactLink[] {
   if (!Array.isArray(links)) return [];
-  const allowed = new Set(["instagram", "whatsapp", "telegram", "other"]);
   return links
     .filter(
       (l) =>
         l &&
         typeof l.value === "string" &&
         l.value.trim() &&
-        allowed.has(l.platform),
+        (isKnownPlatform(String(l.platform)) || l.platform === "other"),
     )
-    .map((l) => ({
-      platform: l.platform,
-      value: l.value.trim().slice(0, 200),
-    }))
-    .slice(0, 8);
+    .map((l) => {
+      const platform = String(l.platform || "other").toLowerCase().slice(0, 40);
+      return {
+        platform: isKnownPlatform(platform) ? platform : "other",
+        value: l.value.trim().slice(0, 200),
+      };
+    })
+    .slice(0, 12) as ContactLink[];
 }
 
 function normalizeInput(
