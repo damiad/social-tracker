@@ -24,24 +24,49 @@ export default function App() {
     }
 
     const current = auth;
-    void getRedirectResult(current).catch((err) => {
-      console.error(err);
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code: unknown }).code)
-          : "unknown";
-      const message =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Redirect sign-in failed";
-      setError(`Google sign-in failed (${code}): ${message}`);
-    });
+    let cancelled = false;
 
-    return onAuthStateChanged(current, (next) => {
+    void (async () => {
+      try {
+        const result = await getRedirectResult(current);
+        if (cancelled) return;
+        if (result?.user) {
+          setUser(result.user);
+          setLocalOnly(false);
+        } else if (sessionStorage.getItem("social-tracker-auth-redirect")) {
+          // Came back from redirect without a session (common on GitHub Pages).
+          setError(
+            "Google redirect did not complete on this host. Allow popups and use Sign in with Google again (popup flow).",
+          );
+        }
+      } catch (err) {
+        console.error(err);
+        if (cancelled) return;
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code: unknown }).code)
+            : "unknown";
+        const message =
+          err && typeof err === "object" && "message" in err
+            ? String((err as { message: unknown }).message)
+            : "Redirect sign-in failed";
+        setError(`Google sign-in failed (${code}): ${message}`);
+      } finally {
+        sessionStorage.removeItem("social-tracker-auth-redirect");
+      }
+    })();
+
+    const unsub = onAuthStateChanged(current, (next) => {
+      if (cancelled) return;
       setUser(next);
       setReady(true);
       if (next) setLocalOnly(false);
     });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {

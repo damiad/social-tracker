@@ -30,7 +30,7 @@ function formatAuthError(err: unknown): string {
     return "Google sign-in is not enabled. In Firebase → Authentication → Sign-in method, enable Google.";
   }
   if (code === "auth/popup-blocked") {
-    return "Sign-in popup was blocked. Allow popups for this site, or try again (we use a full-page redirect on Pages).";
+    return "Sign-in popup was blocked. Allow popups for damiad.github.io and try again.";
   }
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
     return "Sign-in was cancelled. Try again.";
@@ -43,17 +43,12 @@ function formatAuthError(err: unknown): string {
     message.includes("API_KEY_SERVICE_BLOCKED") ||
     message.includes("Identity Toolkit")
   ) {
-    return "Google Cloud API key blocks Authentication. In Google Cloud → APIs & Services → Credentials, open the Browser key matching this app’s apiKey, set API restrictions to allow Identity Toolkit API (and Token Service API), then Save.";
+    return "Google Cloud API key blocks Authentication. In Google Cloud → APIs & Services → Credentials, open the Browser key, allow Identity Toolkit API + Token Service API (or Don’t restrict key), then Save.";
   }
 
-  return code ? `Google sign-in failed (${code}): ${message}` : `Google sign-in failed: ${message}`;
-}
-
-/** Prefer redirect on GitHub Pages — popups often break with third-party cookie / COOP rules. */
-function useRedirectFlow(): boolean {
-  if (typeof window === "undefined") return false;
-  const host = window.location.hostname;
-  return host !== "localhost" && host !== "127.0.0.1";
+  return code
+    ? `Google sign-in failed (${code}): ${message}`
+    : `Google sign-in failed: ${message}`;
 }
 
 export function AuthScreen({
@@ -71,12 +66,25 @@ export function AuthScreen({
     }
     const provider = new GoogleAuthProvider();
     try {
-      if (useRedirectFlow()) {
-        await signInWithRedirect(auth, provider);
-        return;
-      }
+      // Popup on Pages — redirect loops on GitHub Pages because browsers block
+      // the firebaseapp.com third-party storage used by signInWithRedirect.
       await signInWithPopup(auth, provider);
     } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code: unknown }).code)
+          : "";
+      if (code === "auth/popup-blocked") {
+        try {
+          sessionStorage.setItem("social-tracker-auth-redirect", "1");
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (redirectErr) {
+          console.error(redirectErr);
+          setError(formatAuthError(redirectErr));
+          return;
+        }
+      }
       console.error(err);
       setError(formatAuthError(err));
     }
