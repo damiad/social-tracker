@@ -57,7 +57,7 @@ const EMPTY_FORM: ContactInput = {
   links: [{ platform: "instagram", value: "" }],
 };
 
-type SortMode = "newest" | "oldest" | "name" | "nearest" | "recent";
+type SortMode = "rating" | "newest" | "oldest" | "name" | "nearest" | "recent";
 
 function formatAddedOn(iso: string | undefined): string {
   if (!iso) return "";
@@ -95,7 +95,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [cityFilter, setCityFilter] = useState("");
   const [minRating, setMinRating] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
-  const [sortMode, setSortMode] = useState<SortMode>("newest");
+  const [sortMode, setSortMode] = useState<SortMode>("rating");
   const [originMode, setOriginMode] = useState<OriginMode>("none");
   const [origin, setOrigin] = useState<{
     lat: number;
@@ -223,9 +223,14 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         const bArch = isArchived(b) ? 1 : 0;
         if (aArch !== bArch) return aArch - bArch;
         const mode =
-          sortMode === "nearest" && origin == null ? "newest" : sortMode;
+          sortMode === "nearest" && origin == null ? "rating" : sortMode;
         if (mode === "nearest") {
           return (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity);
+        }
+        if (mode === "rating") {
+          const diff = (b.rating ?? 0) - (a.rating ?? 0);
+          if (diff !== 0) return diff;
+          return a.name.localeCompare(b.name);
         }
         if (mode === "newest") {
           return (b.createdAt || "").localeCompare(a.createdAt || "");
@@ -822,6 +827,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                     onChange={(e) => setSortMode(e.target.value as SortMode)}
                     className="rounded-full border border-white/10 bg-[#0b1f27] px-3 py-1.5 text-sm text-[#e8f2ef]"
                   >
+                    <option value="rating">Rating high → low</option>
                     <option value="newest">Newest first</option>
                     <option value="oldest">Oldest first</option>
                     <option value="recent">Recently contacted</option>
