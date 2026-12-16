@@ -63,6 +63,7 @@ npm run build        # tsc --noEmit && vite build — must pass before every com
 - One logical change per commit, with a descriptive message.
 - Run `npm run build` before committing. Do not commit `node_modules`, `dist`, or `*.tsbuildinfo`.
 - **GitHub Pages:** `.github/workflows/pages.yml` builds `dist/` and deploys it on every push to `main`. The Vite `base` is `/social-tracker/` only when `GITHUB_ACTIONS` is set, so local dev keeps serving from `/`.
+- **One-time repo setup:** GitHub → Settings → Pages → Source **GitHub Actions** (the Actions token cannot create the Pages site by itself). Same as travel-tracker after first enable.
 - After a merge, watch the Pages workflow and confirm the site responds (expect HTTP 200 at `https://damiad.github.io/social-tracker/`).
 
 ## Conventions for changes
