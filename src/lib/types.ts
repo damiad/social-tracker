@@ -29,6 +29,8 @@ export interface Contact {
   updatedAt: string;
   /** Set automatically when you open/copy a social link */
   lastContactedAt: string | null;
+  /** Soft-delete: ISO timestamp when archived; null = active */
+  archivedAt: string | null;
   distanceKm?: number;
 }
 

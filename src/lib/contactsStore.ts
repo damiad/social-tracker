@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   setDoc,
@@ -67,7 +66,36 @@ function normalizeInput(
     createdAt: now,
     updatedAt: now,
     lastContactedAt: null,
+    archivedAt: null,
   };
+}
+
+export function isArchived(contact: Contact): boolean {
+  return Boolean(contact.archivedAt);
+}
+
+async function persistContact(
+  uid: string | null,
+  contact: Contact,
+): Promise<Contact> {
+  if (!cloudReady(uid)) {
+    writeLocal(readLocal().map((c) => (c.id === contact.id ? contact : c)));
+    return contact;
+  }
+  await setDoc(contactDoc(uid, contact.id), contact);
+  writeLocal(readLocal().map((c) => (c.id === contact.id ? contact : c)));
+  return contact;
+}
+
+async function findContact(
+  uid: string | null,
+  id: string,
+): Promise<Contact | null> {
+  return (
+    (cloudReady(uid) ? await listContacts(uid) : readLocal()).find(
+      (c) => c.id === id,
+    ) ?? null
+  );
 }
 
 function contactsCol(uid: string) {
@@ -102,10 +130,16 @@ function sortContacts(contacts: Contact[]) {
 export async function listContacts(uid: string | null): Promise<Contact[]> {
   if (!cloudReady(uid)) return sortContacts(readLocal());
   const snap = await getDocs(contactsCol(uid));
-  const contacts = snap.docs.map((d) => ({
-    ...(d.data() as Contact),
-    id: d.id,
-  }));
+  const contacts = snap.docs.map((d) => {
+    const data = d.data() as Contact;
+    return {
+      ...data,
+      id: d.id,
+      archivedAt: data.archivedAt ?? null,
+      lastContactedAt: data.lastContactedAt ?? null,
+      metAt: data.metAt ?? null,
+    };
+  });
   writeLocal(contacts);
   return sortContacts(contacts);
 }
@@ -142,15 +176,8 @@ export async function updateContact(
   updated.createdAt = existing.createdAt;
   updated.updatedAt = new Date().toISOString();
   updated.lastContactedAt = existing.lastContactedAt ?? null;
-
-  if (!cloudReady(uid)) {
-    const all = readLocal().map((c) => (c.id === id ? updated : c));
-    writeLocal(all);
-    return updated;
-  }
-  await setDoc(contactDoc(uid, id), updated);
-  writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
-  return updated;
+  updated.archivedAt = existing.archivedAt ?? null;
+  return persistContact(uid, updated);
 }
 
 /** Bump lastContactedAt when the owner opens/copies a social link. */
@@ -158,39 +185,71 @@ export async function touchLastContacted(
   uid: string | null,
   id: string,
 ): Promise<Contact | null> {
-  const existing = (
-    cloudReady(uid) ? await listContacts(uid) : readLocal()
-  ).find((c) => c.id === id);
+  const existing = await findContact(uid, id);
   if (!existing) return null;
   const now = new Date().toISOString();
-  const updated: Contact = {
+  return persistContact(uid, {
     ...existing,
     lastContactedAt: now,
     updatedAt: now,
-  };
+  });
+}
+
+export async function archiveContact(
+  uid: string | null,
+  id: string,
+): Promise<Contact | null> {
+  const existing = await findContact(uid, id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  return persistContact(uid, {
+    ...existing,
+    archivedAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function restoreContact(
+  uid: string | null,
+  id: string,
+): Promise<Contact | null> {
+  const existing = await findContact(uid, id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  return persistContact(uid, {
+    ...existing,
+    archivedAt: null,
+    updatedAt: now,
+  });
+}
+
+/** Permanent delete — prefer archive for day-to-day removal. */
+export async function deleteContacts(
+  uid: string | null,
+  ids: string[],
+): Promise<number> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return 0;
+
   if (!cloudReady(uid)) {
-    writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
-    return updated;
+    const before = readLocal().length;
+    writeLocal(readLocal().filter((c) => !unique.includes(c.id)));
+    return before - readLocal().length;
   }
-  await setDoc(contactDoc(uid, id), updated);
-  writeLocal(readLocal().map((c) => (c.id === id ? updated : c)));
-  return updated;
+
+  const batch = writeBatch(db!);
+  for (const id of unique) batch.delete(contactDoc(uid, id));
+  await batch.commit();
+  writeLocal(readLocal().filter((c) => !unique.includes(c.id)));
+  return unique.length;
 }
 
 export async function deleteContact(
   uid: string | null,
   id: string,
 ): Promise<boolean> {
-  if (!cloudReady(uid)) {
-    const all = readLocal();
-    const next = all.filter((c) => c.id !== id);
-    if (next.length === all.length) return false;
-    writeLocal(next);
-    return true;
-  }
-  await deleteDoc(contactDoc(uid, id));
-  writeLocal(readLocal().filter((c) => c.id !== id));
-  return true;
+  const n = await deleteContacts(uid, [id]);
+  return n > 0;
 }
 
 export async function clearSampleContacts(
@@ -289,6 +348,9 @@ export async function importContactsJson(
       }
       if (typeof c.lastContactedAt === "string" && c.lastContactedAt) {
         contact.lastContactedAt = c.lastContactedAt;
+      }
+      if (typeof c.archivedAt === "string" && c.archivedAt) {
+        contact.archivedAt = c.archivedAt;
       }
       return contact;
     })
