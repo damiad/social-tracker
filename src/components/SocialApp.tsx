@@ -1,13 +1,16 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { GlobeView } from "./GlobeView";
 import {
+  archiveContact,
   clearSampleContacts,
   createContact,
-  deleteContact,
+  deleteContacts,
   downloadBackup,
   importContactsJson,
+  isArchived,
   listContacts,
   loadSampleContacts,
+  restoreContact,
   touchLastContacted,
   updateContact,
 } from "@/lib/contactsStore";
@@ -73,6 +76,10 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selectedArchiveIds, setSelectedArchiveIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [country, setCountry] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const [minRating, setMinRating] = useState(0);
@@ -179,10 +186,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         return { ...c, distanceKm: distance };
       })
       .filter((c) => {
-        if (q && !`${c.name} ${c.city} ${c.countryName} ${c.note || ""}`
-          .toLowerCase()
-          .includes(q)) {
-          return false;
+        if (!includeArchived && isArchived(c)) return false;
+        if (q) {
+          const linkBlob = (c.links || [])
+            .map((l) => `${l.platform} ${l.value}`)
+            .join(" ");
+          const haystack =
+            `${c.name} ${c.city} ${c.countryName} ${c.note || ""} ${c.metAt || ""} ${linkBlob}`
+              .toLowerCase()
+              .replace(/@/g, "");
+          const needle = q.replace(/@/g, "");
+          if (!haystack.includes(needle)) return false;
         }
         if (country && c.countryCode !== country) return false;
         if (cityFilter && c.city !== cityFilter) return false;
@@ -193,6 +207,10 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         return true;
       })
       .sort((a, b) => {
+        // Active before archived when both are shown
+        const aArch = isArchived(a) ? 1 : 0;
+        const bArch = isArchived(b) ? 1 : 0;
+        if (aArch !== bArch) return aArch - bArch;
         const mode =
           sortMode === "nearest" && origin == null ? "newest" : sortMode;
         if (mode === "nearest") {
@@ -214,6 +232,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   }, [
     contacts,
     query,
+    includeArchived,
     country,
     cityFilter,
     minRating,
@@ -221,6 +240,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     origin,
     sortMode,
   ]);
+
+  /** Globe never shows archived people */
+  const globeContacts = useMemo(
+    () => filtered.filter((c) => !isArchived(c)),
+    [filtered],
+  );
+
+  const archivedInView = useMemo(
+    () => filtered.filter((c) => isArchived(c)),
+    [filtered],
+  );
 
   const selected = filtered.find((c) => c.id === selectedId) ||
     contacts.find((c) => c.id === selectedId) ||
@@ -355,16 +385,80 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     }
   }
 
-  async function onDelete(id: string) {
-    if (!confirm("Remove this person?")) return;
-    const ok = await deleteContact(uid, id);
-    if (!ok) {
-      setError("Could not delete.");
-      return;
+  function patchContact(updated: Contact) {
+    setContacts((prev) =>
+      prev.map((c) => (c.id === updated.id ? updated : c)),
+    );
+  }
+
+  async function onArchive(id: string) {
+    if (!confirm("Archive this person? You can restore them later.")) return;
+    try {
+      const updated = await archiveContact(uid, id);
+      if (!updated) {
+        setError("Could not archive.");
+        return;
+      }
+      patchContact(updated);
+      setSelectedArchiveIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      if (!includeArchived && selectedId === id) setSelectedId(null);
+    } catch {
+      setError("Could not archive.");
     }
-    setContacts((prev) => prev.filter((c) => c.id !== id));
-    if (selectedId === id) setSelectedId(null);
-    if (editing?.id === id) setFormOpen(false);
+  }
+
+  async function onRestore(id: string) {
+    try {
+      const updated = await restoreContact(uid, id);
+      if (!updated) {
+        setError("Could not restore.");
+        return;
+      }
+      patchContact(updated);
+      setSelectedArchiveIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    } catch {
+      setError("Could not restore.");
+    }
+  }
+
+  async function onDeleteForever(ids: string[]) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return;
+    const label =
+      unique.length === 1
+        ? "Delete this person forever? This cannot be undone."
+        : `Delete ${unique.length} people forever? This cannot be undone.`;
+    if (!confirm(label)) return;
+    try {
+      await deleteContacts(uid, unique);
+      setContacts((prev) => prev.filter((c) => !unique.includes(c.id)));
+      setSelectedArchiveIds((prev) => {
+        const next = new Set(prev);
+        for (const id of unique) next.delete(id);
+        return next;
+      });
+      if (selectedId && unique.includes(selectedId)) setSelectedId(null);
+      if (editing && unique.includes(editing.id)) setFormOpen(false);
+    } catch {
+      setError("Could not delete.");
+    }
+  }
+
+  function toggleArchiveSelect(id: string) {
+    setSelectedArchiveIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   async function clearSamples() {
@@ -514,7 +608,10 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div>
               <h2 className="font-display text-lg text-[#f2f8f6]">Globe</h2>
               <p className="text-xs text-[#7f9c96]">
-                {filtered.length} people shown
+                {globeContacts.length} on globe
+                {includeArchived && archivedInView.length
+                  ? ` · ${archivedInView.length} archived in list`
+                  : ""}
                 {origin ? ` · from ${origin.label}` : ""}
               </p>
             </div>
@@ -528,7 +625,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
           </div>
           <div className="h-[52vh] min-h-[420px]">
             <GlobeView
-              contacts={filtered}
+              contacts={globeContacts}
               selectedId={selectedId}
               onSelect={setSelectedId}
               origin={origin}
@@ -685,9 +782,21 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Name, note, city…"
+                placeholder="Name, city, note, @handle, phone, WeChat…"
                 className="mt-1 w-full rounded-2xl border border-white/10 bg-[#0b1f27] px-4 py-2.5 text-sm outline-none ring-[#5ec8c0] placeholder:text-[#6f8b85] focus:ring-1"
               />
+            </label>
+            <label className="mt-3 flex items-center gap-2 text-sm text-[#b7d0ca]">
+              <input
+                type="checkbox"
+                checked={includeArchived}
+                onChange={(e) => {
+                  setIncludeArchived(e.target.checked);
+                  if (!e.target.checked) setSelectedArchiveIds(new Set());
+                }}
+                className="rounded border-white/20 bg-[#0b1f27]"
+              />
+              Include archived in list & search
             </label>
           </div>
 
@@ -740,44 +849,103 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               </p>
             )}
 
+            {includeArchived && archivedInView.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedArchiveIds(
+                      new Set(archivedInView.map((c) => c.id)),
+                    )
+                  }
+                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:underline"
+                >
+                  Select all archived
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedArchiveIds(new Set())}
+                  className="text-xs text-[#8eaaa4] underline-offset-2 hover:underline"
+                >
+                  Clear selection
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedArchiveIds.size === 0}
+                  onClick={() =>
+                    void onDeleteForever([...selectedArchiveIds])
+                  }
+                  className="rounded-full border border-rose-400/40 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10 disabled:opacity-40"
+                >
+                  Delete selected forever
+                  {selectedArchiveIds.size
+                    ? ` (${selectedArchiveIds.size})`
+                    : ""}
+                </button>
+              </div>
+            )}
+
             <ul className="max-h-[42vh] space-y-2 overflow-auto pr-1">
-              {filtered.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(c.id)}
-                    className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
-                      selectedId === c.id
-                        ? "border-[#f2c14e]/50 bg-[#f2c14e]/10"
-                        : "border-white/8 bg-white/[0.02] hover:border-white/20"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="font-medium text-[#f2f8f6]">
-                          {c.name}
-                          {c.isSample && (
-                            <span className="ml-2 text-[10px] uppercase tracking-wide text-[#8eaaa4]">
-                              sample
-                            </span>
-                          )}
+              {filtered.map((c) => {
+                const archived = isArchived(c);
+                return (
+                  <li key={c.id} className="flex items-stretch gap-2">
+                    {includeArchived && archived && (
+                      <label className="flex items-center px-1">
+                        <input
+                          type="checkbox"
+                          checked={selectedArchiveIds.has(c.id)}
+                          onChange={() => toggleArchiveSelect(c.id)}
+                          className="rounded border-white/20 bg-[#0b1f27]"
+                          aria-label={`Select ${c.name} for permanent delete`}
+                        />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(c.id)}
+                      className={`min-w-0 flex-1 rounded-2xl border px-4 py-3 text-left transition ${
+                        selectedId === c.id
+                          ? "border-[#f2c14e]/50 bg-[#f2c14e]/10"
+                          : archived
+                            ? "border-white/5 bg-white/[0.015] opacity-80 hover:border-white/15"
+                            : "border-white/8 bg-white/[0.02] hover:border-white/20"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-medium text-[#f2f8f6]">
+                            {c.name}
+                            {archived && (
+                              <span className="ml-2 text-[10px] uppercase tracking-wide text-[#c4a574]">
+                                archived
+                              </span>
+                            )}
+                            {c.isSample && (
+                              <span className="ml-2 text-[10px] uppercase tracking-wide text-[#8eaaa4]">
+                                sample
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-sm text-[#8eaaa4]">
+                            {getCountryFlag(c.countryCode)} {c.city},{" "}
+                            {c.countryName}
+                            {c.distanceKm != null
+                              ? ` · ${c.distanceKm} km`
+                              : ""}
+                            {c.createdAt
+                              ? ` · added ${formatAddedOn(c.createdAt)}`
+                              : ""}
+                          </div>
                         </div>
-                        <div className="mt-0.5 text-sm text-[#8eaaa4]">
-                          {getCountryFlag(c.countryCode)} {c.city},{" "}
-                          {c.countryName}
-                          {c.distanceKm != null ? ` · ${c.distanceKm} km` : ""}
-                          {c.createdAt
-                            ? ` · added ${formatAddedOn(c.createdAt)}`
-                            : ""}
+                        <div className="text-sm text-[#f2c14e]">
+                          {c.rating ? `${"★".repeat(c.rating)}` : "—"}
                         </div>
                       </div>
-                      <div className="text-sm text-[#f2c14e]">
-                        {c.rating ? `${"★".repeat(c.rating)}` : "—"}
-                      </div>
-                    </div>
-                  </button>
-                </li>
-              ))}
+                    </button>
+                  </li>
+                );
+              })}
               {!loading && filtered.length === 0 && (
                 <li className="text-sm text-[#8eaaa4]">
                   No people match these filters.
@@ -811,7 +979,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => openEdit(selected)}
@@ -819,13 +987,32 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                     >
                       Edit
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void onDelete(selected.id)}
-                      className="rounded-full border border-rose-400/30 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10"
-                    >
-                      Delete
-                    </button>
+                    {isArchived(selected) ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void onRestore(selected.id)}
+                          className="rounded-full border border-[#5ec8c0]/40 px-3 py-1 text-xs text-[#d8fffa] hover:bg-[#5ec8c0]/10"
+                        >
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteForever([selected.id])}
+                          className="rounded-full border border-rose-400/30 px-3 py-1 text-xs text-rose-100 hover:bg-rose-500/10"
+                        >
+                          Delete forever
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void onArchive(selected.id)}
+                        className="rounded-full border border-white/15 px-3 py-1 text-xs text-[#d5e8e3] hover:border-white/30"
+                      >
+                        Archive
+                      </button>
+                    )}
                   </div>
                 </div>
                 {selected.note && (
