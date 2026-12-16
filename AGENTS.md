@@ -33,7 +33,7 @@ src/
     geo.ts                 # haversine, flags, link helpers
     samplePeople.ts        # Demo contacts
     types.ts               # Contact / GeoResult types
-firestore.rules            # Docs / fresh-project rules (live project already covers this path)
+firestore.rules            # Owner-only rules for artifacts/social-tracker/users/{uid}/**
 .github/workflows/pages.yml
 ```
 
