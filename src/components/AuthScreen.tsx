@@ -38,6 +38,13 @@ function formatAuthError(err: unknown): string {
   if (code === "auth/network-request-failed") {
     return "Network error during sign-in. Check your connection and try again.";
   }
+  if (
+    code === "auth/permission-denied-on-the-service" ||
+    message.includes("API_KEY_SERVICE_BLOCKED") ||
+    message.includes("Identity Toolkit")
+  ) {
+    return "Google Cloud API key blocks Authentication. In Google Cloud → APIs & Services → Credentials, open the Browser key matching this app’s apiKey, set API restrictions to allow Identity Toolkit API (and Token Service API), then Save.";
+  }
 
   return code ? `Google sign-in failed (${code}): ${message}` : `Google sign-in failed: ${message}`;
 }
