@@ -111,8 +111,11 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
   const [saving, setSaving] = useState(false);
   const skipCityGeocode = useRef(false);
+  /** While set, city geocode stays off until the query differs (fixes Strict Mode + edit open). */
+  const lockedCityQuery = useRef<string | null>(null);
   const skipOriginGeocode = useRef(false);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const cityFieldRef = useRef<HTMLDivElement | null>(null);
 
   async function loadAll() {
     setLoading(true);
@@ -136,6 +139,13 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       setCityResults([]);
       return;
     }
+    if (
+      lockedCityQuery.current !== null &&
+      cityQuery === lockedCityQuery.current
+    ) {
+      setCityResults([]);
+      return;
+    }
     if (cityQuery.trim().length < 2) {
       setCityResults([]);
       return;
@@ -149,6 +159,25 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     }, 220);
     return () => clearTimeout(t);
   }, [cityQuery]);
+
+  useEffect(() => {
+    if (cityResults.length === 0) return;
+    function onPointerDown(e: PointerEvent) {
+      const root = cityFieldRef.current;
+      if (root && !root.contains(e.target as Node)) {
+        setCityResults([]);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setCityResults([]);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [cityResults.length]);
 
   useEffect(() => {
     if (skipOriginGeocode.current) {
@@ -275,6 +304,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   function openCreate() {
     setEditing(null);
     setForm(EMPTY_FORM);
+    lockedCityQuery.current = null;
     setCityQuery("");
     setCityResults([]);
     setFormOpen(true);
@@ -297,13 +327,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
           ? contact.links
           : [{ platform: "instagram", value: "" }],
     });
-    setCityQuery(`${contact.city}, ${contact.countryName}`);
+    const label = `${contact.city}, ${contact.countryName}`;
+    lockedCityQuery.current = label;
+    skipCityGeocode.current = true;
+    setCityQuery(label);
     setCityResults([]);
     setFormOpen(true);
   }
 
   function pickCity(result: GeoResult) {
     skipCityGeocode.current = true;
+    lockedCityQuery.current = result.label;
     setForm((prev) => ({
       ...prev,
       city: result.city,
@@ -822,6 +856,13 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-lg text-[#f2f8f6]">People</h2>
               <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="rounded-full bg-[#f2c14e] px-3 py-1.5 text-xs font-semibold text-[#1a1404] transition hover:bg-[#ffd76a]"
+                >
+                  Add person
+                </button>
                 <label className="flex items-center gap-2 text-xs text-[#8eaaa4]">
                   Sort
                   <select
@@ -1126,24 +1167,42 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               />
             </label>
 
-            <label className="relative mt-3 block text-xs text-[#8eaaa4]">
-              City / country
-              <input
-                value={cityQuery}
-                onChange={(e) => {
-                  setCityQuery(e.target.value);
-                  setForm((prev) => ({
-                    ...prev,
-                    city: "",
-                    countryCode: "",
-                    countryName: "",
-                    lat: 0,
-                    lon: 0,
-                  }));
-                }}
-                placeholder="Start typing a city…"
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
-              />
+            <div ref={cityFieldRef} className="relative mt-3">
+              <label className="block text-xs text-[#8eaaa4]">
+                City / country
+                <input
+                  value={cityQuery}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    lockedCityQuery.current = null;
+                    setCityQuery(next);
+                    const committed = form.city
+                      ? `${form.city}, ${form.countryName}`
+                      : "";
+                    if (next.trim() !== committed.trim()) {
+                      setForm((prev) => ({
+                        ...prev,
+                        city: "",
+                        countryCode: "",
+                        countryName: "",
+                        lat: 0,
+                        lon: 0,
+                      }));
+                    }
+                  }}
+                  onFocus={() => {
+                    // Editing existing city: don't open suggestions until they type
+                    if (
+                      lockedCityQuery.current !== null &&
+                      cityQuery === lockedCityQuery.current
+                    ) {
+                      setCityResults([]);
+                    }
+                  }}
+                  placeholder="Start typing a city…"
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+                />
+              </label>
               {cityResults.length > 0 && (
                 <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-2xl border border-white/10 bg-[#0b1f27] py-1">
                   {cityResults.map((r) => (
@@ -1157,6 +1216,15 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       </button>
                     </li>
                   ))}
+                  <li>
+                    <button
+                      type="button"
+                      className="block w-full px-4 py-2 text-left text-xs text-[#8eaaa4] hover:bg-white/5"
+                      onClick={() => setCityResults([])}
+                    >
+                      Dismiss suggestions
+                    </button>
+                  </li>
                 </ul>
               )}
               {form.city && (
@@ -1164,7 +1232,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                   Selected: {form.city}, {form.countryName}
                 </p>
               )}
-            </label>
+            </div>
 
             <label className="mt-3 block text-xs text-[#8eaaa4]">
               Rating (optional)
