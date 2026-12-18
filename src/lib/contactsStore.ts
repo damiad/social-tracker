@@ -7,10 +7,30 @@ import {
 } from "firebase/firestore";
 import { APP_ID, db, firebaseConfigured } from "../firebase";
 import { SAMPLE_PEOPLE } from "./samplePeople";
-import { isKnownPlatform } from "./platforms";
-import type { Contact, ContactInput, ContactLink } from "./types";
+import { asKnownPlatform } from "./platforms";
+import {
+  isContactRating,
+  type Contact,
+  type ContactInput,
+  type ContactLink,
+  type ContactRating,
+} from "./types";
 
 const LOCAL_KEY = "social-tracker-contacts-v1";
+
+/** Loose shape for imports / legacy docs — normalized into Contact. */
+type ContactWriteLoose = {
+  name: string;
+  city: string;
+  countryCode: string;
+  countryName: string;
+  lat: number;
+  lon: number;
+  rating?: number | null;
+  note?: string | null;
+  metAt?: string | null;
+  links?: ContactLink[];
+};
 
 function cloudReady(uid: string | null): uid is string {
   return Boolean(uid && firebaseConfigured && db);
@@ -23,33 +43,26 @@ function newId(): string {
 function sanitizeLinks(links: ContactLink[] | undefined): ContactLink[] {
   if (!Array.isArray(links)) return [];
   return links
-    .filter(
-      (l) =>
-        l &&
-        typeof l.value === "string" &&
-        l.value.trim() &&
-        (isKnownPlatform(String(l.platform)) || l.platform === "other"),
-    )
-    .map((l) => {
-      const platform = String(l.platform || "other").toLowerCase().slice(0, 40);
-      return {
-        platform: isKnownPlatform(platform) ? platform : "other",
-        value: l.value.trim().slice(0, 200),
-      };
-    })
-    .slice(0, 12) as ContactLink[];
+    .filter((l) => l && typeof l.value === "string" && l.value.trim())
+    .map((l) => ({
+      platform: asKnownPlatform(String(l.platform || "other").slice(0, 40)),
+      value: l.value.trim().slice(0, 200),
+    }))
+    .slice(0, 12);
+}
+
+function coerceRating(value: unknown): ContactRating | null {
+  if (value == null || value === "") return null;
+  const n = Math.round(Number(value));
+  return isContactRating(n) ? n : null;
 }
 
 function normalizeInput(
-  input: ContactInput,
+  input: ContactInput | ContactWriteLoose,
   isSample = false,
   id?: string,
 ): Contact {
   const now = new Date().toISOString();
-  const rating =
-    input.rating == null || Number.isNaN(Number(input.rating))
-      ? null
-      : Math.min(5, Math.max(1, Math.round(Number(input.rating))));
   return {
     id: id || newId(),
     name: input.name.trim().slice(0, 120),
@@ -58,7 +71,7 @@ function normalizeInput(
     countryName: input.countryName.trim().slice(0, 120),
     lat: Number(input.lat),
     lon: Number(input.lon),
-    rating,
+    rating: coerceRating(input.rating),
     note: input.note?.trim().slice(0, 500) || null,
     metAt: input.metAt?.trim().slice(0, 200) || null,
     links: sanitizeLinks(input.links),
