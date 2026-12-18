@@ -137,7 +137,14 @@ export function GlobeView({
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    // iOS keyboard / viewport-scale changes don't always fire ResizeObserver.
+    window.addEventListener("resize", measure);
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+    };
   }, []);
 
   useEffect(() => {
@@ -225,8 +232,10 @@ export function GlobeView({
     const target = contacts.find((c) => c.id === selectedId);
     if (!target) return;
 
-    g?.pointOfView({ lat: target.lat, lng: target.lon, altitude: 0.7 }, 900);
-    setAltitude(0.7);
+    // Keep phone view a bit farther so post-add focus doesn't feel like page zoom.
+    const focusAlt = typeof window !== "undefined" && window.innerWidth < 640 ? 1.25 : 0.85;
+    g?.pointOfView({ lat: target.lat, lng: target.lon, altitude: focusAlt }, 900);
+    setAltitude(focusAlt);
     const peers = cityGroups.get(cityKeyOf(target)) || [target];
     if (peers.length > 1) {
       setCityPick({

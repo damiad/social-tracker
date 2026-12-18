@@ -17,6 +17,7 @@ import {
 import { searchCities } from "@/lib/geocode";
 import { getCountryFlag, haversineKm } from "@/lib/geo";
 import { LINK_PLATFORMS, getPlatform, linkHref } from "@/lib/platforms";
+import { resetIosViewportAfterKeyboard } from "@/lib/iosViewport";
 import type {
   Contact,
   ContactInput,
@@ -132,6 +133,18 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   useEffect(() => {
     void loadAll();
   }, [uid]);
+
+  useEffect(() => {
+    if (formOpen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        resetIosViewportAfterKeyboard();
+      };
+    }
+    resetIosViewportAfterKeyboard();
+  }, [formOpen]);
 
   useEffect(() => {
     if (skipCityGeocode.current) {
@@ -428,11 +441,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       setOrigin(null);
       setSelectedId(contact.id);
       setFormOpen(false);
+      resetIosViewportAfterKeyboard();
     } catch {
       setError("Could not save that person.");
     } finally {
       setSaving(false);
     }
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    resetIosViewportAfterKeyboard();
   }
 
   function patchContact(updated: Contact) {
@@ -1148,7 +1167,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               </h2>
               <button
                 type="button"
-                onClick={() => setFormOpen(false)}
+                onClick={closeForm}
                 className="text-sm text-[#8eaaa4] hover:text-white"
               >
                 Close
@@ -1163,7 +1182,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, name: e.target.value }))
                 }
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
               />
             </label>
 
@@ -1200,7 +1219,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                     }
                   }}
                   placeholder="Start typing a city…"
-                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+                  className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
                 />
               </label>
               {cityResults.length > 0 && (
@@ -1244,7 +1263,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                     rating: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base"
               >
                 <option value="">No rating</option>
                 {[1, 2, 3, 4, 5].map((n) => (
@@ -1263,7 +1282,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                   setForm((prev) => ({ ...prev, metAt: e.target.value }))
                 }
                 placeholder="Lisbon hostel, Mar 2024"
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
               />
             </label>
 
@@ -1275,7 +1294,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                   setForm((prev) => ({ ...prev, note: e.target.value }))
                 }
                 rows={3}
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-sm outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
               />
             </label>
 
@@ -1326,7 +1345,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                             platform: e.target.value as LinkPlatform,
                           })
                         }
-                        className="w-36 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                        className="w-36 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-base"
                       >
                         {LINK_PLATFORMS.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -1341,7 +1360,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                         }
                         placeholder={def.placeholder}
                         inputMode={def.inputMode}
-                        className="flex-1 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-sm"
+                        className="flex-1 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-base"
                       />
                       <button
                         type="button"
