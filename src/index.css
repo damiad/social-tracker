@@ -85,3 +85,15 @@ body {
   scrollbar-width: thin;
   scrollbar-color: rgba(94, 200, 192, 0.35) transparent;
 }
+
+/*
+ * iOS Safari auto-zooms focused inputs under 16px and often never zooms back
+ * out after the keyboard closes (e.g. after Add person). Keep controls ≥16px.
+ */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
