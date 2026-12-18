@@ -157,6 +157,11 @@ export function linkHref(platform: string, value: string): string | null {
   return getPlatform(platform).toHref(value);
 }
 
-export function isKnownPlatform(id: string): boolean {
+export function isKnownPlatform(id: string): id is KnownLinkPlatform {
   return byId.has(id);
+}
+
+export function asKnownPlatform(id: string): KnownLinkPlatform {
+  const normalized = id.trim().toLowerCase();
+  return isKnownPlatform(normalized) ? normalized : "other";
 }

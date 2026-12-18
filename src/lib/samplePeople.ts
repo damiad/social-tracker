@@ -1,5 +1,6 @@
 import type { ContactInput } from "./types";
 
+/** Demo people — each entry must satisfy ContactInput (rating + ≥1 link). */
 export const SAMPLE_PEOPLE: ContactInput[] = [
   {
     name: "Marta Kowalska",

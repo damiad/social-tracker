@@ -16,14 +16,22 @@ import {
 } from "@/lib/contactsStore";
 import { searchCities } from "@/lib/geocode";
 import { getCountryFlag, haversineKm } from "@/lib/geo";
-import { LINK_PLATFORMS, getPlatform, linkHref } from "@/lib/platforms";
+import {
+  LINK_PLATFORMS,
+  getPlatform,
+  linkHref,
+  type KnownLinkPlatform,
+} from "@/lib/platforms";
 import { resetIosViewportAfterKeyboard } from "@/lib/iosViewport";
-import type {
-  Contact,
-  ContactInput,
-  ContactLink,
-  GeoResult,
-  LinkPlatform,
+import {
+  CONTACT_RATINGS,
+  isContactRating,
+  validateContactForm,
+  type Contact,
+  type ContactFormDraft,
+  type ContactLink,
+  type ContactRating,
+  type GeoResult,
 } from "@/lib/types";
 
 interface SocialAppProps {
@@ -45,7 +53,7 @@ const DISTANCE_OPTIONS = [
   { label: "2,500 km", value: 2500 },
 ];
 
-const EMPTY_FORM: ContactInput = {
+const EMPTY_FORM = {
   name: "",
   city: "",
   countryCode: "",
@@ -56,7 +64,7 @@ const EMPTY_FORM: ContactInput = {
   note: "",
   metAt: "",
   links: [{ platform: "instagram", value: "" }],
-};
+} as const satisfies ContactFormDraft;
 
 type SortMode = "rating" | "newest" | "oldest" | "name" | "nearest" | "recent";
 
@@ -107,7 +115,10 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [originResults, setOriginResults] = useState<GeoResult[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
-  const [form, setForm] = useState<ContactInput>(EMPTY_FORM);
+  const [form, setForm] = useState<ContactFormDraft>({
+    ...EMPTY_FORM,
+    links: EMPTY_FORM.links.map((l) => ({ ...l })),
+  });
   const [cityQuery, setCityQuery] = useState("");
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
   const [saving, setSaving] = useState(false);
@@ -316,15 +327,20 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
 
   function openCreate() {
     setEditing(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      links: EMPTY_FORM.links.map((l) => ({ ...l })),
+    });
     lockedCityQuery.current = null;
     setCityQuery("");
     setCityResults([]);
+    setError(null);
     setFormOpen(true);
   }
 
   function openEdit(contact: Contact) {
     setEditing(contact);
+    const rating = isContactRating(contact.rating) ? contact.rating : null;
     setForm({
       name: contact.name,
       city: contact.city,
@@ -332,12 +348,12 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       countryName: contact.countryName,
       lat: contact.lat,
       lon: contact.lon,
-      rating: contact.rating,
+      rating,
       note: contact.note || "",
       metAt: contact.metAt || "",
       links:
         contact.links.length > 0
-          ? contact.links
+          ? contact.links.map((l) => ({ ...l }))
           : [{ platform: "instagram", value: "" }],
     });
     const label = `${contact.city}, ${contact.countryName}`;
@@ -345,6 +361,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     skipCityGeocode.current = true;
     setCityQuery(label);
     setCityResults([]);
+    setError(null);
     setFormOpen(true);
   }
 
@@ -365,8 +382,10 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
 
   function updateLink(index: number, patch: Partial<ContactLink>) {
     setForm((prev) => {
-      const links = [...(prev.links || [])];
-      links[index] = { ...links[index], ...patch } as ContactLink;
+      const links = [...prev.links];
+      const current = links[index];
+      if (!current) return prev;
+      links[index] = { ...current, ...patch };
       return { ...prev, links };
     });
   }
@@ -374,20 +393,23 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   function addLinkRow() {
     setForm((prev) => ({
       ...prev,
-      links: [...(prev.links || []), { platform: "instagram", value: "" }],
+      links: [...prev.links, { platform: "instagram", value: "" }],
     }));
   }
 
   function removeLinkRow(index: number) {
-    setForm((prev) => ({
-      ...prev,
-      links: (prev.links || []).filter((_, i) => i !== index),
-    }));
+    setForm((prev) => {
+      if (prev.links.length <= 1) return prev;
+      return {
+        ...prev,
+        links: prev.links.filter((_, i) => i !== index),
+      };
+    });
   }
 
   function moveLinkRow(index: number, direction: -1 | 1) {
     setForm((prev) => {
-      const links = [...(prev.links || [])];
+      const links = [...prev.links];
       const next = index + direction;
       if (next < 0 || next >= links.length) return prev;
       const tmp = links[index];
@@ -396,6 +418,13 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
       return { ...prev, links };
     });
   }
+
+  const formHasLink = form.links.some((l) => l.value.trim());
+  const formReady =
+    Boolean(form.name.trim()) &&
+    Boolean(form.city) &&
+    form.rating != null &&
+    formHasLink;
 
   async function onSocialAction(contactId: string) {
     try {
@@ -412,20 +441,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
-    if (!form.name.trim() || !form.city || !form.countryCode) {
-      setError("Name and a picked city are required.");
+    const validated = validateContactForm(form);
+    if (!validated.ok) {
+      setError(validated.error);
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      const payload: ContactInput = {
-        ...form,
-        links: (form.links || []).filter((l) => l.value.trim()),
-      };
       const contact = editing
-        ? await updateContact(uid, editing.id, payload)
-        : await createContact(uid, payload, false);
+        ? await updateContact(uid, editing.id, validated.input)
+        : await createContact(uid, validated.input, false);
       if (!contact) throw new Error("save_failed");
       setContacts((prev) => {
         const others = prev.filter((c) => c.id !== contact.id);
@@ -1254,19 +1280,24 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             </div>
 
             <label className="mt-3 block text-xs text-[#8eaaa4]">
-              Rating (optional)
+              Rating
               <select
+                required
                 value={form.rating ?? ""}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
-                    rating: e.target.value ? Number(e.target.value) : null,
+                    rating: e.target.value
+                      ? (Number(e.target.value) as ContactRating)
+                      : null,
                   }))
                 }
                 className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base"
               >
-                <option value="">No rating</option>
-                {[1, 2, 3, 4, 5].map((n) => (
+                <option value="" disabled>
+                  Select rating
+                </option>
+                {CONTACT_RATINGS.map((n) => (
                   <option key={n} value={n}>
                     {n} / 5
                   </option>
@@ -1274,35 +1305,11 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               </select>
             </label>
 
-            <label className="mt-3 block text-xs text-[#8eaaa4]">
-              Met at (optional)
-              <input
-                value={form.metAt || ""}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, metAt: e.target.value }))
-                }
-                placeholder="Lisbon hostel, Mar 2024"
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
-              />
-            </label>
-
-            <label className="mt-3 block text-xs text-[#8eaaa4]">
-              Note (optional)
-              <textarea
-                value={form.note || ""}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, note: e.target.value }))
-                }
-                rows={3}
-                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
-              />
-            </label>
-
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
-                  Links — order = preference (↑↓). Telegram: add @handle and/or
-                  phone as separate rows.
+                  Contact links (at least one) — order = preference (↑↓).
+                  Telegram: @handle and/or phone as separate rows.
                 </p>
                 <button
                   type="button"
@@ -1313,9 +1320,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 </button>
               </div>
               <div className="space-y-2">
-                {(form.links || []).map((link, index) => {
+                {form.links.map((link, index) => {
                   const def = getPlatform(link.platform);
-                  const linksLen = form.links?.length ?? 0;
+                  const linksLen = form.links.length;
                   return (
                     <div key={index} className="flex gap-2">
                       <div className="flex flex-col">
@@ -1342,7 +1349,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                         value={link.platform}
                         onChange={(e) =>
                           updateLink(index, {
-                            platform: e.target.value as LinkPlatform,
+                            platform: e.target.value as KnownLinkPlatform,
                           })
                         }
                         className="w-36 rounded-2xl border border-white/10 bg-[#07151c] px-3 py-2 text-base"
@@ -1365,7 +1372,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       <button
                         type="button"
                         onClick={() => removeLinkRow(index)}
-                        className="px-2 text-[#8eaaa4] hover:text-white"
+                        disabled={form.links.length <= 1}
+                        className="px-2 text-[#8eaaa4] hover:text-white disabled:opacity-30"
                         aria-label="Remove link"
                       >
                         ×
@@ -1376,9 +1384,39 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               </div>
             </div>
 
+            <label className="mt-4 block text-xs text-[#8eaaa4]">
+              Met at (optional)
+              <input
+                value={form.metAt}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, metAt: e.target.value }))
+                }
+                placeholder="Lisbon hostel, Mar 2024"
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+            </label>
+
+            <label className="mt-3 block text-xs text-[#8eaaa4]">
+              Note (optional)
+              <textarea
+                value={form.note}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, note: e.target.value }))
+                }
+                rows={3}
+                className="mt-1 w-full rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[#5ec8c0]"
+              />
+            </label>
+
+            {error && formOpen && (
+              <p className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+                {error}
+              </p>
+            )}
+
             <button
               type="submit"
-              disabled={saving || !form.city}
+              disabled={saving || !formReady}
               className="mt-5 w-full rounded-full bg-[#f2c14e] px-4 py-3 text-sm font-semibold text-[#1a1404] transition hover:bg-[#ffd76a] disabled:opacity-50"
             >
               {saving ? "Saving…" : editing ? "Save changes" : "Save person"}
