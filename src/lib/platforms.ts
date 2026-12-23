@@ -118,8 +118,8 @@ export const LINK_PLATFORMS: LinkPlatformDef[] = [
     label: "WeChat",
     placeholder: "WeChat ID",
     action: "copy-and-open",
-    // WeChat blocked profile deep links (weixin://dl/chat?id). weixin:// still
-    // launches the app on iOS Safari; the ID is copied so you can search/paste.
+    // iOS Safari can launch WeChat with weixin://, but WeChat ignores profile
+    // paths from outside the app. There is no public profile URL like Instagram.
     toHref: (raw) => (raw.trim() ? "weixin://" : null),
   },
   {
