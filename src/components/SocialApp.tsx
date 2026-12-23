@@ -97,6 +97,11 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const [wechatHelp, setWechatHelp] = useState<{
+    id: string;
+    contactId: string;
+    copied: boolean;
+  } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -445,12 +450,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   }
 
   function onWeChatOpen(wechatId: string, contactId: string) {
-    const copied = copyTextSync(wechatId);
-    showToast(
-      copied
-        ? `Copied ${wechatId} — paste it in WeChat search`
-        : `WeChat ID: ${wechatId}`,
-    );
+    const id = wechatId.trim().replace(/^@/, "");
+    const copied = copyTextSync(id);
+    setWechatHelp({ id, contactId, copied });
     void onSocialAction(contactId);
   }
 
@@ -1174,17 +1176,17 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                         "rounded-full border border-[#5ec8c0]/30 bg-[#5ec8c0]/10 px-3 py-1 text-xs text-[#d8fffa] hover:bg-[#5ec8c0]/20";
                       if (def.action === "copy-and-open" && href) {
                         return (
-                          <a
+                          <button
                             key={`${link.platform}-${link.value}`}
-                            href={href}
+                            type="button"
                             className={className}
-                            title={`Open WeChat and copy ${link.value}`}
+                            title={`Find ${link.value} in WeChat`}
                             onClick={() =>
                               onWeChatOpen(link.value, selected.id)
                             }
                           >
                             {def.label}: {link.value}
-                          </a>
+                          </button>
                         );
                       }
                       if (!href) {
@@ -1358,7 +1360,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 <p className="text-xs text-[#8eaaa4]">
                   Contact links (at least one) — order = preference (↑↓).
                   Telegram: @handle and/or phone as separate rows. WeChat: ID
-                  only — tapping WeChat copies it and opens the app.
+                  only — WeChat cannot open a profile from a website, so the ID
+                  is copied for search.
                 </p>
                 <button
                   type="button"
@@ -1474,8 +1477,66 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
         </div>
       )}
 
+      {wechatHelp && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 p-4 sm:items-center">
+          <div className="w-full max-w-md rounded-[28px] border border-white/10 bg-[#0b1a20] p-5 shadow-2xl">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <h2 className="font-display text-2xl text-[#f4f7f5]">
+                Find in WeChat
+              </h2>
+              <button
+                type="button"
+                onClick={() => setWechatHelp(null)}
+                className="text-sm text-[#8eaaa4] hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+            <p className="text-sm text-[#b7d0ca]">
+              WeChat does not let a website open someone’s profile on iPhone.
+              The ID is copied — search it in WeChat.
+            </p>
+            <p className="mt-4 break-all rounded-2xl border border-white/10 bg-[#07151c] px-4 py-3 text-center font-display text-xl text-[#f4f7f5]">
+              {wechatHelp.id}
+            </p>
+            <p className="mt-2 text-center text-xs text-[#5ec8c0]">
+              {wechatHelp.copied ? "Copied" : "Copy failed — select the ID above"}
+            </p>
+            <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm text-[#c5dbd5]">
+              <li>Open WeChat</li>
+              <li>Tap the search icon</li>
+              <li>Paste the ID and open the person</li>
+            </ol>
+            <div className="mt-5 flex flex-col gap-2">
+              <a
+                href="weixin://"
+                className="rounded-full bg-[#f2c14e] px-4 py-3 text-center text-sm font-semibold text-[#1a1404]"
+                onClick={() => {
+                  copyTextSync(wechatHelp.id);
+                }}
+              >
+                Open WeChat
+              </a>
+              <button
+                type="button"
+                className="rounded-full border border-white/15 px-4 py-2.5 text-sm text-[#d5e8e3]"
+                onClick={() => {
+                  const copied = copyTextSync(wechatHelp.id);
+                  setWechatHelp((prev) =>
+                    prev ? { ...prev, copied } : prev,
+                  );
+                  showToast(copied ? `Copied ${wechatHelp.id}` : wechatHelp.id);
+                }}
+              >
+                Copy ID again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[80] flex justify-center px-4">
           <p className="max-w-sm rounded-full border border-white/15 bg-[#0b1a20]/95 px-4 py-2 text-center text-sm text-[#e8f2ef] shadow-lg">
             {toast}
           </p>
