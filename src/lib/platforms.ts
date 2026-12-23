@@ -10,8 +10,11 @@ export interface LinkPlatformDef {
   /** Short hint under the value field */
   placeholder: string;
   inputMode?: "text" | "tel" | "url";
-  /** open = deep/web link; copy = ID you paste into the app (WeChat) */
-  action: "open" | "copy";
+  /**
+   * open = follow toHref.
+   * copy-and-open = copy the stored ID, then open the app (WeChat has no public profile URL).
+   */
+  action: "open" | "copy-and-open";
   toHref: (raw: string) => string | null;
 }
 
@@ -114,9 +117,10 @@ export const LINK_PLATFORMS: LinkPlatformDef[] = [
     id: "wechat",
     label: "WeChat",
     placeholder: "WeChat ID",
-    action: "copy",
-    // No stable public profile URL — copy ID for paste into WeChat.
-    toHref: () => null,
+    action: "copy-and-open",
+    // WeChat blocked profile deep links (weixin://dl/chat?id). weixin:// still
+    // launches the app on iOS Safari; the ID is copied so you can search/paste.
+    toHref: (raw) => (raw.trim() ? "weixin://" : null),
   },
   {
     id: "other",
