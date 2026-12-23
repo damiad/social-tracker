@@ -8,12 +8,34 @@ import { useEffect, useState } from "react";
 import { AuthScreen } from "./components/AuthScreen";
 import { SocialApp } from "./components/SocialApp";
 import { auth, firebaseConfigured } from "./firebase";
-import { syncLocalIntoCloud } from "./lib/contactsStore";
+import { flushPending, syncLocalIntoCloud } from "./lib/contactsStore";
+import { isBrowserOnline } from "./lib/offlineSync";
+
+const LOCAL_ONLY_KEY = "social-tracker-local-only";
+
+function readLocalOnly(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_ONLY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeLocalOnly(on: boolean) {
+  try {
+    if (on) localStorage.setItem(LOCAL_ONLY_KEY, "1");
+    else localStorage.removeItem(LOCAL_ONLY_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(!firebaseConfigured);
-  const [localOnly, setLocalOnly] = useState(!firebaseConfigured);
+  const [localOnly, setLocalOnly] = useState(
+    () => !firebaseConfigured || readLocalOnly(),
+  );
   const [error, setError] = useState<string | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
 
@@ -60,7 +82,10 @@ export default function App() {
       if (cancelled) return;
       setUser(next);
       setReady(true);
-      if (next) setLocalOnly(false);
+      if (next) {
+        writeLocalOnly(false);
+        setLocalOnly(false);
+      }
     });
 
     return () => {
@@ -71,15 +96,30 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    void (async () => {
+    const uid = user.uid;
+
+    async function syncNow() {
+      if (!isBrowserOnline()) {
+        setSyncNote("Offline — changes stay on this device and sync when you reconnect");
+        return;
+      }
       try {
-        await syncLocalIntoCloud(user.uid);
+        await syncLocalIntoCloud(uid);
+        await flushPending(uid);
         setSyncNote("Synced with your Google account");
       } catch (err) {
         console.error(err);
         setSyncNote("Signed in, but cloud sync failed — check Firestore rules");
       }
-    })();
+    }
+
+    void syncNow();
+    window.addEventListener("online", syncNow);
+    window.addEventListener("offline", syncNow);
+    return () => {
+      window.removeEventListener("online", syncNow);
+      window.removeEventListener("offline", syncNow);
+    };
   }, [user]);
 
   if (!ready) {
@@ -95,7 +135,10 @@ export default function App() {
       <AuthScreen
         error={error}
         setError={setError}
-        onContinueLocal={() => setLocalOnly(true)}
+        onContinueLocal={() => {
+          writeLocalOnly(true);
+          setLocalOnly(true);
+        }}
       />
     );
   }
@@ -109,7 +152,10 @@ export default function App() {
         synced: Boolean(user),
       }}
       syncNote={syncNote}
-      onSignIn={() => setLocalOnly(false)}
+      onSignIn={() => {
+        writeLocalOnly(false);
+        setLocalOnly(false);
+      }}
       onSignOut={
         user && auth
           ? () => {
