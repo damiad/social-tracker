@@ -8,12 +8,18 @@ import {
   downloadBackup,
   importContactsJson,
   isArchived,
+  flushPending,
   listContacts,
   loadSampleContacts,
   restoreContact,
   touchLastContacted,
   updateContact,
 } from "@/lib/contactsStore";
+import {
+  isBrowserOnline,
+  pendingCount,
+  SYNC_EVENT,
+} from "@/lib/offlineSync";
 import { searchCities } from "@/lib/geocode";
 import { getCountryFlag, haversineKm } from "@/lib/geo";
 import {
@@ -129,6 +135,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   });
   const [cityQuery, setCityQuery] = useState("");
   const [cityResults, setCityResults] = useState<GeoResult[]>([]);
+  const [cityLookupNote, setCityLookupNote] = useState<string | null>(null);
+  const [online, setOnline] = useState(() => isBrowserOnline());
+  const [queued, setQueued] = useState(() => pendingCount());
   const [saving, setSaving] = useState(false);
   const skipCityGeocode = useRef(false);
   /** While set, city geocode stays off until the query differs (fixes Strict Mode + edit open). */
@@ -142,6 +151,7 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     setError(null);
     try {
       setContacts(await listContacts(uid));
+      setQueued(pendingCount());
     } catch {
       setError("Could not load your people. Refresh and try again.");
     } finally {
@@ -151,6 +161,30 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
 
   useEffect(() => {
     void loadAll();
+  }, [uid]);
+
+  useEffect(() => {
+    function refreshQueue() {
+      setQueued(pendingCount());
+      setOnline(isBrowserOnline());
+    }
+    async function onOnline() {
+      setOnline(true);
+      await flushPending(uid);
+      refreshQueue();
+      await loadAll();
+    }
+    function onOffline() {
+      setOnline(false);
+    }
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener(SYNC_EVENT, refreshQueue);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener(SYNC_EVENT, refreshQueue);
+    };
   }, [uid]);
 
   useEffect(() => {
@@ -191,8 +225,14 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     const t = setTimeout(async () => {
       try {
         setCityResults(await searchCities(cityQuery));
+        setCityLookupNote(null);
       } catch {
-        /* ignore */
+        setCityResults([]);
+        setCityLookupNote(
+          isBrowserOnline()
+            ? "Could not look up that city. Try again."
+            : "City lookup needs internet. You can still edit people already saved.",
+        );
       }
     }, 220);
     return () => clearTimeout(t);
@@ -680,6 +720,13 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
             <div className="text-xs text-[#8eaaa4]">{me.email}</div>
             {syncNote && (
               <div className="text-xs text-[#5ec8c0]">{syncNote}</div>
+            )}
+            {(!online || queued > 0) && (
+              <div className="text-xs text-[#f2c14e]">
+                {!online
+                  ? "Offline — you can still view and edit saved people"
+                  : `Waiting to sync ${queued} change${queued === 1 ? "" : "s"}`}
+              </div>
             )}
             {!me.synced && (
               <button
@@ -1326,6 +1373,9 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                 <p className="mt-1 text-[11px] text-[#5ec8c0]">
                   Selected: {form.city}, {form.countryName}
                 </p>
+              )}
+              {cityLookupNote && (
+                <p className="mt-1 text-[11px] text-[#f2c14e]">{cityLookupNote}</p>
               )}
             </div>
 

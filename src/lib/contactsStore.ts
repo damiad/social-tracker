@@ -1,13 +1,20 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   setDoc,
-  writeBatch,
 } from "firebase/firestore";
 import { APP_ID, db, firebaseConfigured } from "../firebase";
 import { SAMPLE_PEOPLE } from "./samplePeople";
 import { asKnownPlatform } from "./platforms";
+import {
+  applyPending,
+  clearPendingId,
+  enqueuePending,
+  isBrowserOnline,
+  readPending,
+} from "./offlineSync";
 import {
   isContactRating,
   type Contact,
@@ -87,17 +94,57 @@ export function isArchived(contact: Contact): boolean {
   return Boolean(contact.archivedAt);
 }
 
+function upsertLocal(contact: Contact) {
+  const all = readLocal().filter((c) => c.id !== contact.id);
+  all.push(contact);
+  writeLocal(all);
+}
+
 async function persistContact(
   uid: string | null,
   contact: Contact,
 ): Promise<Contact> {
-  if (!cloudReady(uid)) {
-    writeLocal(readLocal().map((c) => (c.id === contact.id ? contact : c)));
-    return contact;
-  }
-  await setDoc(contactDoc(uid, contact.id), contact);
-  writeLocal(readLocal().map((c) => (c.id === contact.id ? contact : c)));
+  upsertLocal(contact);
+  if (!cloudReady(uid)) return contact;
+  enqueuePending({ kind: "upsert", id: contact.id, contact });
+  void flushPending(uid);
   return contact;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** Push queued offline writes to Firestore. Safe to call often. */
+export async function flushPending(uid: string | null): Promise<number> {
+  if (!cloudReady(uid) || !isBrowserOnline()) return readPending().length;
+  const ops = readPending();
+  for (const op of ops) {
+    try {
+      if (op.kind === "delete") {
+        await withTimeout(deleteDoc(contactDoc(uid, op.id)), 8000);
+      } else {
+        await withTimeout(setDoc(contactDoc(uid, op.id), op.contact), 8000);
+      }
+      clearPendingId(op.id);
+    } catch (err) {
+      console.error(err);
+      break;
+    }
+  }
+  return readPending().length;
 }
 
 async function findContact(
@@ -141,20 +188,29 @@ function sortContacts(contacts: Contact[]) {
 }
 
 export async function listContacts(uid: string | null): Promise<Contact[]> {
-  if (!cloudReady(uid)) return sortContacts(readLocal());
-  const snap = await getDocs(contactsCol(uid));
-  const contacts = snap.docs.map((d) => {
-    const data = d.data() as Contact;
-    return {
-      ...data,
-      id: d.id,
-      archivedAt: data.archivedAt ?? null,
-      lastContactedAt: data.lastContactedAt ?? null,
-      metAt: data.metAt ?? null,
-    };
-  });
-  writeLocal(contacts);
-  return sortContacts(contacts);
+  if (!cloudReady(uid)) return sortContacts(applyPending(readLocal()));
+
+  await flushPending(uid);
+
+  try {
+    const snap = await withTimeout(getDocs(contactsCol(uid)), 8000);
+    const cloud = snap.docs.map((d) => {
+      const data = d.data() as Contact;
+      return {
+        ...data,
+        id: d.id,
+        archivedAt: data.archivedAt ?? null,
+        lastContactedAt: data.lastContactedAt ?? null,
+        metAt: data.metAt ?? null,
+      };
+    });
+    const merged = applyPending(cloud);
+    writeLocal(merged);
+    return sortContacts(merged);
+  } catch (err) {
+    console.error(err);
+    return sortContacts(applyPending(readLocal()));
+  }
 }
 
 export async function createContact(
@@ -163,17 +219,7 @@ export async function createContact(
   isSample = false,
 ): Promise<Contact> {
   const contact = normalizeInput(input, isSample);
-  if (!cloudReady(uid)) {
-    const all = readLocal();
-    all.push(contact);
-    writeLocal(all);
-    return contact;
-  }
-  await setDoc(contactDoc(uid, contact.id), contact);
-  const all = readLocal().filter((c) => c.id !== contact.id);
-  all.push(contact);
-  writeLocal(all);
-  return contact;
+  return persistContact(uid, contact);
 }
 
 export async function updateContact(
@@ -244,17 +290,13 @@ export async function deleteContacts(
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return 0;
 
-  if (!cloudReady(uid)) {
-    const before = readLocal().length;
-    writeLocal(readLocal().filter((c) => !unique.includes(c.id)));
-    return before - readLocal().length;
-  }
-
-  const batch = writeBatch(db!);
-  for (const id of unique) batch.delete(contactDoc(uid, id));
-  await batch.commit();
+  const before = readLocal().length;
   writeLocal(readLocal().filter((c) => !unique.includes(c.id)));
-  return unique.length;
+  if (cloudReady(uid)) {
+    for (const id of unique) enqueuePending({ kind: "delete", id });
+    void flushPending(uid);
+  }
+  return before - readLocal().length;
 }
 
 export async function deleteContact(
@@ -268,20 +310,15 @@ export async function deleteContact(
 export async function clearSampleContacts(
   uid: string | null,
 ): Promise<Contact[]> {
-  if (!cloudReady(uid)) {
-    writeLocal(readLocal().filter((c) => !c.isSample));
-    return sortContacts(readLocal());
-  }
-  const all = await listContacts(uid);
+  const all = cloudReady(uid) ? await listContacts(uid) : readLocal();
   const samples = all.filter((c) => c.isSample);
   if (samples.length) {
-    const batch = writeBatch(db!);
-    for (const s of samples) batch.delete(contactDoc(uid, s.id));
-    await batch.commit();
+    await deleteContacts(
+      uid,
+      samples.map((s) => s.id),
+    );
   }
-  const next = all.filter((c) => !c.isSample);
-  writeLocal(next);
-  return sortContacts(next);
+  return sortContacts(readLocal().filter((c) => !c.isSample));
 }
 
 export async function loadSampleContacts(
@@ -297,17 +334,44 @@ export async function loadSampleContacts(
 /** Upload browser-only contacts into the signed-in cloud account (merge by id). */
 export async function syncLocalIntoCloud(uid: string): Promise<Contact[]> {
   if (!cloudReady(uid)) return sortContacts(readLocal());
-  const local = readLocal();
-  const cloud = await listContacts(uid);
+  const local = applyPending(readLocal());
+  await flushPending(uid);
+
+  let cloud: Contact[] = [];
+  try {
+    const snap = await getDocs(contactsCol(uid));
+    cloud = snap.docs.map((d) => {
+      const data = d.data() as Contact;
+      return {
+        ...data,
+        id: d.id,
+        archivedAt: data.archivedAt ?? null,
+        lastContactedAt: data.lastContactedAt ?? null,
+        metAt: data.metAt ?? null,
+      };
+    });
+  } catch (err) {
+    console.error(err);
+    writeLocal(local);
+    return sortContacts(local);
+  }
+
   const byId = new Map(cloud.map((c) => [c.id, c]));
+  const deleted = new Set(
+    readPending().filter((op) => op.kind === "delete").map((op) => op.id),
+  );
+  for (const id of deleted) byId.delete(id);
+
   for (const c of local) {
+    if (deleted.has(c.id)) continue;
     const existing = byId.get(c.id);
     if (!existing || (c.updatedAt || "") > (existing.updatedAt || "")) {
-      await setDoc(contactDoc(uid, c.id), { ...c, isSample: c.isSample });
+      enqueuePending({ kind: "upsert", id: c.id, contact: c });
       byId.set(c.id, c);
     }
   }
-  const merged = Array.from(byId.values());
+  await flushPending(uid);
+  const merged = applyPending(Array.from(byId.values()));
   writeLocal(merged);
   return sortContacts(merged);
 }
@@ -381,15 +445,14 @@ export async function importContactsJson(
 
   if (mode === "replace") {
     const existing = await listContacts(uid);
-    if (existing.length) {
-      const batch = writeBatch(db!);
-      for (const c of existing) batch.delete(contactDoc(uid, c.id));
-      await batch.commit();
-    }
+    const keep = new Set(cleaned.map((c) => c.id));
+    const remove = existing.filter((c) => !keep.has(c.id)).map((c) => c.id);
+    if (remove.length) await deleteContacts(uid, remove);
   }
   for (const c of cleaned) {
-    await setDoc(contactDoc(uid, c.id), c);
+    await persistContact(uid, c);
   }
+  await flushPending(uid);
   return listContacts(uid);
 }
 
