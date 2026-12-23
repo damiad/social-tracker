@@ -23,6 +23,7 @@ import {
   type KnownLinkPlatform,
 } from "@/lib/platforms";
 import { resetIosViewportAfterKeyboard } from "@/lib/iosViewport";
+import { copyTextSync } from "@/lib/copyText";
 import {
   CONTACT_RATINGS,
   isContactRating,
@@ -94,6 +95,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -144,6 +147,12 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
   useEffect(() => {
     void loadAll();
   }, [uid]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current != null) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (formOpen) {
@@ -425,6 +434,25 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
     Boolean(form.city) &&
     form.rating != null &&
     formHasLink;
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimer.current != null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimer.current = null;
+    }, 3500);
+  }
+
+  function onWeChatOpen(wechatId: string, contactId: string) {
+    const copied = copyTextSync(wechatId);
+    showToast(
+      copied
+        ? `Copied ${wechatId} — paste it in WeChat search`
+        : `WeChat ID: ${wechatId}`,
+    );
+    void onSocialAction(contactId);
+  }
 
   async function onSocialAction(contactId: string) {
     try {
@@ -1144,7 +1172,22 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                       const href = linkHref(link.platform, link.value);
                       const className =
                         "rounded-full border border-[#5ec8c0]/30 bg-[#5ec8c0]/10 px-3 py-1 text-xs text-[#d8fffa] hover:bg-[#5ec8c0]/20";
-                      if (def.action === "copy" || !href) {
+                      if (def.action === "copy-and-open" && href) {
+                        return (
+                          <a
+                            key={`${link.platform}-${link.value}`}
+                            href={href}
+                            className={className}
+                            title={`Open WeChat and copy ${link.value}`}
+                            onClick={() =>
+                              onWeChatOpen(link.value, selected.id)
+                            }
+                          >
+                            {def.label}: {link.value}
+                          </a>
+                        );
+                      }
+                      if (!href) {
                         return (
                           <button
                             key={`${link.platform}-${link.value}`}
@@ -1152,7 +1195,12 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
                             className={className}
                             title={`Copy ${def.label} ID`}
                             onClick={() => {
-                              void navigator.clipboard?.writeText(link.value);
+                              const copied = copyTextSync(link.value);
+                              showToast(
+                                copied
+                                  ? `Copied ${link.value}`
+                                  : `${def.label}: ${link.value}`,
+                              );
                               void onSocialAction(selected.id);
                             }}
                           >
@@ -1309,7 +1357,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
                   Contact links (at least one) — order = preference (↑↓).
-                  Telegram: @handle and/or phone as separate rows.
+                  Telegram: @handle and/or phone as separate rows. WeChat: ID
+                  only — tapping WeChat copies it and opens the app.
                 </p>
                 <button
                   type="button"
@@ -1422,6 +1471,14 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               {saving ? "Saving…" : editing ? "Save changes" : "Save person"}
             </button>
           </form>
+        </div>
+      )}
+
+      {toast && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
+          <p className="max-w-sm rounded-full border border-white/15 bg-[#0b1a20]/95 px-4 py-2 text-center text-sm text-[#e8f2ef] shadow-lg">
+            {toast}
+          </p>
         </div>
       )}
     </div>
