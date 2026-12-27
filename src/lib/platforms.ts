@@ -2,7 +2,8 @@
  * Social / messaging platforms.
  * Add a row here to support a new network — UI, validation, and hrefs pick it up.
  *
- * Telegram: store username and/or phone as separate link rows (Add link twice).
+ * Telegram and WhatsApp: store username and/or phone as separate link rows
+ * (Add link twice) when you have both.
  */
 export interface LinkPlatformDef {
   id: string;
@@ -60,6 +61,26 @@ function telegramHref(raw: string): string | null {
   return `https://t.me/${encodeURIComponent(handle)}`;
 }
 
+function whatsappHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+
+  const withoutHost = trimmed
+    .replace(/^wa\.me\//i, "")
+    .replace(/^api\.whatsapp\.com\/send\/?\??phone=/i, "");
+
+  if (looksLikePhone(withoutHost) || looksLikePhone(trimmed)) {
+    const digits = digitsOnly(trimmed);
+    return digits ? `https://wa.me/${digits}` : null;
+  }
+
+  // Official username links are https://wa.me/YourUsername (no @).
+  const handle = stripAt(withoutHost).split(/[/?#]/)[0] || "";
+  if (!handle || looksLikePhone(handle)) return null;
+  return `https://wa.me/${encodeURIComponent(handle)}`;
+}
+
 function messengerHref(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -88,16 +109,9 @@ export const LINK_PLATFORMS: LinkPlatformDef[] = [
   {
     id: "whatsapp",
     label: "WhatsApp",
-    placeholder: "+971 50 123 4567",
-    inputMode: "tel",
+    placeholder: "@username or +971…",
     action: "open",
-    toHref: (raw) => {
-      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
-      const digits = digitsOnly(raw).replace(/^\+/, "");
-      // digitsOnly already stripped +
-      if (!digits) return null;
-      return `https://wa.me/${digits}`;
-    },
+    toHref: whatsappHref,
   },
   {
     id: "telegram",
