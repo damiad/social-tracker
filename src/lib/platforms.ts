@@ -62,23 +62,28 @@ function telegramHref(raw: string): string | null {
 }
 
 function whatsappHref(raw: string): string | null {
-  const trimmed = raw.trim();
+  // iPhone Contacts often pastes bidi marks or special dashes. Strip those
+  // so a phone still becomes digits-only wa.me/<number>.
+  const trimmed = raw
+    .trim()
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
   if (!trimmed) return null;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
 
   const withoutHost = trimmed
     .replace(/^wa\.me\//i, "")
-    .replace(/^api\.whatsapp\.com\/send\/?\??phone=/i, "");
+    .replace(/^api\.whatsapp\.com\/send\/?\??(?:phone|username)=/i, "");
 
-  if (looksLikePhone(withoutHost) || looksLikePhone(trimmed)) {
-    const digits = digitsOnly(trimmed);
-    return digits ? `https://wa.me/${digits}` : null;
+  const candidate = stripAt(withoutHost).split(/[/?#&]/)[0] || "";
+  if (!candidate) return null;
+
+  // Letters mean a username. Digits-only (any punctuation) stays a phone link.
+  if (/[a-z]/i.test(candidate)) {
+    return `https://wa.me/${encodeURIComponent(candidate)}`;
   }
 
-  // Official username links are https://wa.me/YourUsername (no @).
-  const handle = stripAt(withoutHost).split(/[/?#]/)[0] || "";
-  if (!handle || looksLikePhone(handle)) return null;
-  return `https://wa.me/${encodeURIComponent(handle)}`;
+  const digits = digitsOnly(candidate);
+  return digits ? `https://wa.me/${digits}` : null;
 }
 
 function messengerHref(raw: string): string | null {
