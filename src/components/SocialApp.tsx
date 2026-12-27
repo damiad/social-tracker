@@ -1409,7 +1409,8 @@ export function SocialApp({ uid, me, syncNote, onSignIn, onSignOut }: SocialAppP
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs text-[#8eaaa4]">
                   Contact links (at least one) — order = preference (↑↓).
-                  Telegram: @handle and/or phone as separate rows. WeChat: ID
+                  WhatsApp and Telegram: @handle and/or phone as separate rows.
+                  WeChat: ID
                   only — WeChat cannot open a profile from a website, so the ID
                   is copied for search.
                 </p>
